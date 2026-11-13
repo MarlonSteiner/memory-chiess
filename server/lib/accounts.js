@@ -58,21 +58,25 @@ export function accounts(store) {
     return profile(user, token);
   }
 
+  // Wrong passwords count towards a short lockout, so nobody can guess one by trying thousands.
+  async function checkPassword(id, user, password, wrong) {
+    if (user.lockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Wait a few minutes.');
+    const given = Buffer.from(await hashPassword(password, user.salt), 'hex');
+    if (timingSafeEqual(given, Buffer.from(user.hash, 'hex'))) return;
+    await change(id, (u) => {
+      u.fails++;
+      if (u.fails >= MAX_FAILS) { u.fails = 0; u.lockedUntil = Date.now() + LOCK_MS; }
+    });
+    throw wrong;
+  }
+
   async function login({ username, password }) {
     checkLogin(username, password);
     const id = username.toLowerCase();
     const found = await store.read(userPath(id));
     const wrong = new Refusal(401, 'Wrong username or password.');
     if (!found) throw wrong;
-    if (found.data.lockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Wait a few minutes.');
-    const given = Buffer.from(await hashPassword(password, found.data.salt), 'hex');
-    if (!timingSafeEqual(given, Buffer.from(found.data.hash, 'hex'))) {
-      await change(id, (u) => {
-        u.fails++;
-        if (u.fails >= MAX_FAILS) { u.fails = 0; u.lockedUntil = Date.now() + LOCK_MS; }
-      });
-      throw wrong;
-    }
+    await checkPassword(id, found.data, password, wrong);
     let token;
     const user = await change(id, (u) => { u.fails = 0; token = newSession(u, id); });
     return profile(user, token);
@@ -88,6 +92,15 @@ export function accounts(store) {
   function checkBet(game, bet) {
     if (typeof game !== 'string' || !GAME.test(game)) throw new Refusal(400, 'Unknown game.');
     if (!Number.isInteger(bet) || bet < MIN_BET || bet % BET_STEP) throw new Refusal(400, 'That bet is not allowed.');
+  }
+
+  // Deleting asks for the password again, so a phone left signed in can't delete someone's account.
+  async function remove({ password }, token) {
+    const { id, user } = await signedIn(token);
+    if (typeof password !== 'string') throw new Refusal(400, 'Type your password to delete your account.');
+    await checkPassword(id, user, password, new Refusal(403, 'Wrong password.')); // not 401, which signs the phone out
+    await store.remove(userPath(id));
+    return { deleted: true };
   }
 
   // Each phone agrees to its own bet, so nobody can be charged for a game they never played.
@@ -122,8 +135,10 @@ export function accounts(store) {
       const first = await store.read(path);
       return { delta: first.data.deltas[id] ?? 0 };
     }
+    // A player who deleted their account mid-game just isn't paid; everyone else still is.
     await Promise.all(Object.entries(deltas).filter(([, d]) => d).map(([p, d]) =>
-      change(p, (u) => { u.balance = Math.max(0, u.balance + d); })));
+      change(p, (u) => { u.balance = Math.max(0, u.balance + d); })
+        .catch((e) => { if (e.status !== 404) throw e; })));
     return { delta: deltas[id] ?? 0 };
   }
 
@@ -131,6 +146,7 @@ export function accounts(store) {
     register: (body) => register(body),
     login: (body) => login(body),
     me: async (_, token) => profile((await signedIn(token)).user),
+    delete: remove,
     stake,
     settle,
   };

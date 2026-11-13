@@ -1,6 +1,6 @@
 // Network first, so updates show up right away; the cache keeps the game playable offline.
-const CACHE = 'memory-chiess-v8';
-const FILES = ['./', 'index.html', 'style.css', 'art.js', 'net.js', 'account.js', 'game.js', 'vendor/mqtt.min.js', 'manifest.webmanifest',
+const CACHE = 'memory-chiess-v9';
+const FILES = ['./', 'index.html', 'style.css', 'art.js', 'net.js', 'account.js', 'game.js', 'vendor/mqtt.min.js', 'manifest.webmanifest', 'privacy.html',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

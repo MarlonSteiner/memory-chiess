@@ -1,4 +1,4 @@
-import { BlobPreconditionFailedError, get, put } from '@vercel/blob';
+import { BlobPreconditionFailedError, del, get, put } from '@vercel/blob';
 
 const save = (path, data, options) => put(path, JSON.stringify(data), { access: 'private', contentType: 'application/json', ...options });
 
@@ -22,6 +22,9 @@ export const blobStore = {
       }
       throw e;
     }
+  },
+  async remove(path) {
+    await del(path);
   },
   async update(path, data, etag) {
     try {

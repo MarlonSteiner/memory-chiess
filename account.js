@@ -39,6 +39,7 @@ const Account = (() => {
     get signedIn() { return !!me; },
     async enter(action, username, password) { remember(await call(action, { username, password })); },
     signOut() { remember(null); },
+    async remove(password) { await call('delete', { password }); remember(null); },
     async refresh() {
       if (!me) return;
       const { balance } = await call('me');

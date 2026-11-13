@@ -119,6 +119,12 @@ h1 br { display: block; }
 #account-bar { display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; font-size: 17px; font-weight: 700; }
 #account-bar b { color: var(--rose); }
 #account-form { display: contents; }
+#delete-form .field { margin-top: 10px; }
+.note { max-width: 30ch; margin: 4px auto 0; font-size: 15px; font-weight: 600; text-align: center; opacity: .8; }
+.btn.danger { background: #d9534f; box-shadow: 0 5px 0 #b33a36; }
+.btn.danger:active { box-shadow: 0 1px 0 #b33a36; }
+a.link { display: inline-flex; align-items: center; text-decoration: none; }
+.link.small { min-height: 36px; font-size: 15px; opacity: .75; }
 #account-form .field + .label { margin-top: 12px; }
 .bet { display: grid; grid-template-columns: 52px 1fr 52px; align-items: center; gap: 8px; }
 .bet button {

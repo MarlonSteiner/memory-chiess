@@ -44,7 +44,7 @@ Phones connect through HiveMQ's free public MQTT relay, so there is no server to
 cd app && npm install && ./build-sim.sh
 ```
 
-That copies the web files into the app, builds it and opens it in the iPhone Simulator. `npm run open` opens the project in Xcode. Updates to the website go live on push; the App Store version only changes when a new build is submitted.
+That copies the web files into the app, builds it and opens it in the iPhone Simulator. `npm run open` opens the project in Xcode. [app/STORE.md](app/STORE.md) lists what to fill in on App Store Connect. Updates to the website go live on push; the App Store version only changes when a new build is submitted.
 
 ## Run locally
 

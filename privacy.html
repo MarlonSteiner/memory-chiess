@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Privacy · Memory Chiess</title>
+  <meta name="theme-color" content="#ffd6e3">
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+    :root { --pink: #ffd6e3; --cream: #fff8f3; --rose: #c93f71; --ink: #4a2a3a; --edge: #f6b8cc; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: max(20px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+      background: var(--pink);
+      color: var(--ink);
+      font: 17px/1.5 ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif;
+    }
+    main { max-width: 640px; margin: 0 auto; padding: 24px 22px; background: var(--cream); border: 3px solid var(--edge); border-radius: 24px; }
+    h1 { margin: 0 0 4px; color: var(--rose); font-size: 30px; line-height: 1.15; }
+    h2 { margin: 26px 0 6px; color: var(--rose); font-size: 20px; }
+    p, li { margin: 0 0 10px; }
+    ul { padding-left: 1.2em; margin: 0 0 10px; }
+    a { color: var(--rose); font-weight: 700; }
+    .date { opacity: .7; font-size: 15px; }
+    .back { display: inline-block; margin: 0 0 14px 6px; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <a class="back" href="./">‹ Back to the game</a>
+  <main>
+    <h1>Privacy</h1>
+    <p class="date">Memory Chiess · Last updated November 14, 2026</p>
+
+    <p>Memory Chiess is a free game made by Marlon Steiner. It has no ads, no tracking and no analytics, and nothing about you is sold or shared for marketing.</p>
+
+    <h2>Playing on one phone</h2>
+    <p>A local game needs no account. The game remembers player names and an unfinished game on your device only. Nothing is sent anywhere.</p>
+
+    <h2>Your account</h2>
+    <p>Online play needs an account. For it, the game stores:</p>
+    <ul>
+      <li>your username,</li>
+      <li>your password, scrambled so it can't be read back (a salted scrypt hash),</li>
+      <li>your play-money balance and the bets of games you played.</li>
+    </ul>
+    <p>The money is play money. It can't be bought, paid out or traded.</p>
+    <p>This is kept on Vercel, which runs the game's small server. Like most hosting services, Vercel briefly logs technical details of each request, such as your IP address.</p>
+    <p>Your phone keeps a sign-in key so you don't have to type your password every time. Signing out removes it.</p>
+
+    <h2>Online rooms</h2>
+    <p>The moves of an online game travel through HiveMQ's public MQTT relay. They are encrypted with a key made from the room code, include only the players' usernames and the game itself, and disappear from the relay within a day.</p>
+
+    <h2>Deleting your account</h2>
+    <p>Open the game, tap <b>Account</b> on the start screen, type your password and tap <b>Delete my account</b>. Your username, password and balance are removed from the server right away.</p>
+
+    <h2>Children</h2>
+    <p>The game doesn't ask for anyone's age, real name, email address, location or contacts.</p>
+
+    <h2>Questions</h2>
+    <p>Ask on the game's page: <a href="https://github.com/MarlonSteiner/memory-chiess/issues">github.com/MarlonSteiner/memory-chiess/issues</a>.</p>
+  </main>
+</body>
+</html>

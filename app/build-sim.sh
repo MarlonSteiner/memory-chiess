@@ -1,10 +1,12 @@
 #!/bin/sh
-# Builds the app for the iPhone 17 Pro simulator, then installs and opens it.
+# Builds the app for a simulator (default iPhone 17 Pro), then installs and opens it.
+# Usage: ./build-sim.sh ["iPad Pro 13-inch (M5)"]
 set -e
 cd "$(dirname "$0")"
 node copy-web.mjs
 npx cap sync ios
-SIM=$(xcrun simctl list devices available | grep -m1 "iPhone 17 Pro (" | grep -oE "[0-9A-F-]{36}")
+DEVICE="${1:-iPhone 17 Pro}"
+SIM=$(xcrun simctl list devices available | grep -m1 -F "$DEVICE (" | grep -oE "[0-9A-F-]{36}")
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
   -destination "id=$SIM" -derivedDataPath ios/App/build/dd -scmProvider system build 2>&1 | grep -E "error:|Fetching|Resolv|Downloading|BUILD|\*\*"

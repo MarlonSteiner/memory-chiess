@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <div id="sky" aria-hidden="true"></div>
@@ -66,6 +66,22 @@
     </form>
     <p id="account-error" class="hint" role="status"></p>
     <button id="account-back" class="link">Back</button>
+    <a class="link small" href="privacy.html">Privacy</a>
+  </section>
+
+  <section id="me" class="screen stack" hidden>
+    <h2>Your account</h2>
+    <p id="me-who" class="hint"></p>
+    <button id="sign-out" class="btn soft">Sign out</button>
+    <form id="delete-form" class="panel">
+      <label class="label" for="delete-password">Delete account</label>
+      <p class="note">This removes your account and your money for good. Type your password to confirm.</p>
+      <input id="delete-password" class="field" type="password" maxlength="72" autocomplete="current-password" placeholder="Password">
+      <button id="delete-account" class="btn danger">Delete my account</button>
+    </form>
+    <p id="me-error" class="hint" role="status"></p>
+    <button id="me-back" class="link">Back</button>
+    <a class="link small" href="privacy.html">Privacy</a>
   </section>
 
   <section id="lobby" class="screen stack" hidden>
@@ -120,6 +136,7 @@
         <li>Online, everyone bets what the host picks. The winner takes it all, and ties split it.</li>
       </ol>
       <button class="btn" data-close>Got it</button>
+      <a class="link small" href="privacy.html">Privacy</a>
     </div>
   </div>
 
@@ -136,9 +153,9 @@
     </div>
   </div>
 
-  <script src="art.js?v=8"></script>
-  <script src="net.js?v=8"></script>
-  <script src="account.js?v=8"></script>
-  <script src="game.js?v=8"></script>
+  <script src="art.js?v=9"></script>
+  <script src="net.js?v=9"></script>
+  <script src="account.js?v=9"></script>
+  <script src="game.js?v=9"></script>
 </body>
 </html>

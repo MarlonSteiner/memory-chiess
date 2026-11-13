@@ -99,9 +99,9 @@ function openMenu() {
 function renderAccountBar() {
   const bar = $('#account-bar');
   if (Account.signedIn) {
-    bar.innerHTML = `<span></span><b>${money(Account.balance)}</b><button class="link">Sign out</button>`;
+    bar.innerHTML = `<span></span><b>${money(Account.balance)}</b><button class="link">Account</button>`;
     bar.querySelector('span').textContent = Account.name;
-    bar.querySelector('button').onclick = () => { Account.signOut(); store.del(ROOM_KEY); openMenu(); };
+    bar.querySelector('button').onclick = openMe;
   } else {
     bar.innerHTML = '<button class="link">Sign in</button>';
     bar.querySelector('button').onclick = () => withAccount(openMenu);
@@ -130,6 +130,28 @@ async function enterAccount(action) {
     $('#account-error').textContent = e.message;
   }
   buttons.forEach((b) => { b.disabled = false; });
+}
+
+function openMe() {
+  $('#me-who').textContent = `Signed in as ${Account.name} with ${money(Account.balance)}.`;
+  $('#me-error').textContent = '';
+  $('#delete-password').value = '';
+  show('me');
+}
+
+function leaveAccount() { store.del(ROOM_KEY); openMenu(); }
+
+async function deleteAccount() {
+  const button = $('#delete-account');
+  button.disabled = true;
+  $('#me-error').textContent = 'One moment…';
+  try {
+    await Account.remove($('#delete-password').value);
+    leaveAccount();
+  } catch (e) {
+    $('#me-error').textContent = e.message;
+  }
+  button.disabled = false;
 }
 
 /* ---------- Game setup ---------- */
@@ -752,6 +774,9 @@ function init() {
   $('#account-form').addEventListener('submit', (e) => { e.preventDefault(); enterAccount('login'); });
   $('#sign-up').addEventListener('click', () => enterAccount('register'));
   $('#account-back').addEventListener('click', openMenu);
+  $('#sign-out').addEventListener('click', () => { Account.signOut(); leaveAccount(); });
+  $('#delete-form').addEventListener('submit', (e) => { e.preventDefault(); deleteAccount(); });
+  $('#me-back').addEventListener('click', openMenu);
   $('#bet-down').addEventListener('click', () => changeBet(-BET_STEP));
   $('#bet-up').addEventListener('click', () => changeBet(BET_STEP));
   $('#online-back').addEventListener('click', openMenu);
