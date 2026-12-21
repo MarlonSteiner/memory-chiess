@@ -1,6 +1,9 @@
-// npm run local: the accounts server on this computer, with nothing saved and pretend Google and Apple sign-ins.
-// An ID token here is an unsigned one whose "sub" is taken as is. Never deployed as an API route.
+// npm run local: the whole game on this computer, with its own accounts, nothing saved and pretend Google and Apple
+// sign-ins. An ID token here is an unsigned one whose "sub" is taken as is. Never deployed as an API route.
 import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { accounts } from '../lib/accounts.js';
 
 const files = new Map();
@@ -18,17 +21,63 @@ const identity = {
 };
 const handle = accounts(store, identity);
 
-http.createServer(async (req, res) => {
-  const head = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Content-Type': 'application/json' };
-  if (req.method === 'OPTIONS') return res.writeHead(204, head).end();
-  let raw = '';
-  for await (const part of req) raw += part;
-  const body = JSON.parse(raw || '{}');
-  if (body.action === 'test-balance') { // only here: empties a purse so the refill can be tried
-    const user = files.get(`users/${body.id}.json`).data;
-    Object.assign(user, { balance: body.balance, adAt: 0 });
-    return res.writeHead(200, head).end('{}');
+const PORT = 4192;
+const GAME = fileURLToPath(new URL('../../', import.meta.url));
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const safe = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const page = (title, body) => `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
+<style>body{font:17px system-ui;background:#ffd6e3;color:#5a3140;max-width:420px;margin:8vh auto;padding:0 16px;text-align:center}
+a,button{display:block;width:100%;box-sizing:border-box;margin:10px 0;padding:14px;border:0;border-radius:16px;background:#fff8f2;color:#c93a6d;font:600 17px system-ui;text-decoration:none;cursor:pointer}</style><h1>${title}</h1>${body}`;
+
+// The same files as the website, except that accounts and sign-ins stay on this computer.
+async function gameFile(path) {
+  const file = normalize(join(GAME, path.endsWith('/') ? `${path}index.html` : path));
+  if (!file.startsWith(GAME) || !TYPES[extname(file)]) return null;
+  let data = await readFile(file).catch(() => null);
+  if (data && path === '/config.js') {
+    data = String(data).replace(/api: '[^']*'/, "api: '/api/account'").replace("googleWeb: ''", "googleWeb: 'local'").replace("appleWeb: ''", "appleWeb: 'local'");
   }
-  const { status, json } = await handle(body, (req.headers.authorization || '').replace(/^Bearer /, ''));
-  res.writeHead(status, head).end(JSON.stringify(json));
-}).listen(4191, '127.0.0.1', () => console.log('Accounts on http://localhost:4191'));
+  if (data && path === '/signin.js') {
+    data = String(data).replace('https://accounts.google.com/o/oauth2/v2/auth', '/pretend/google').replace('https://appleid.apple.com/auth/authorize', '/pretend/apple');
+  }
+  return data && { data, type: TYPES[extname(file)] };
+}
+
+// Stands in for Google's or Apple's own page.
+function pretend(provider, q) {
+  const back = (fields) => safe(`/#${new URLSearchParams({ state: q.get('state'), ...fields })}`);
+  const as = (sub) => back({ id_token: `${b64({ alg: 'none' })}.${b64({ sub, nonce: q.get('nonce') })}.x` });
+  return page(`Pretend ${provider}`, `<p>Who is signing in?</p><a href="${as('mia')}">Mia</a><a href="${as('lea')}">Lea</a>
+<a href="${as(`new-${Date.now()}`)}">Someone new</a><a href="${back({ error: 'access_denied' })}">Cancel</a>`);
+}
+
+const players = () => [...files].filter(([p]) => p.startsWith('users/')).map(([p, f]) => ({ id: p.slice(6, -5), ...f.data }));
+const testPage = () => page('Test players', `${players().map((u) => `<form method="post" action="/test/${encodeURIComponent(u.id)}"><button>Empty the purse of ${safe(u.name)} (${u.balance})</button></form>`).join('') || '<p>Nobody has signed in yet.</p>'}<a href="/">Back to the game</a>`);
+function emptyPurse(id) {
+  const user = files.get(`users/${id}.json`)?.data;
+  if (user) Object.assign(user, { balance: 0, adAt: 0 });
+}
+
+http.createServer(async (req, res) => {
+  const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+  const send = (status, type, data) => res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(data);
+  if (pathname === '/api/account') {
+    const head = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Content-Type': 'application/json' };
+    if (req.method === 'OPTIONS') return res.writeHead(204, head).end();
+    let raw = '';
+    for await (const part of req) raw += part;
+    const { status, json } = await handle(JSON.parse(raw || '{}'), (req.headers.authorization || '').replace(/^Bearer /, ''));
+    return res.writeHead(status, head).end(JSON.stringify(json));
+  }
+  if (pathname.startsWith('/pretend/')) return send(200, 'text/html', pretend(pathname === '/pretend/apple' ? 'Apple' : 'Google', searchParams));
+  if (pathname.startsWith('/test')) {
+    if (req.method === 'POST') {
+      emptyPurse(decodeURIComponent(pathname.slice(6)));
+      return res.writeHead(303, { Location: '/test' }).end();
+    }
+    return send(200, 'text/html', testPage());
+  }
+  const file = await gameFile(decodeURIComponent(pathname));
+  return file ? send(200, file.type, file.data) : send(404, 'text/plain', 'Not found');
+}).listen(PORT, '127.0.0.1', () => console.log(`Game on http://localhost:${PORT}, test players on http://localhost:${PORT}/test`));
