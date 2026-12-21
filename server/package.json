@@ -2,6 +2,15 @@
   "name": "memory-chiess-accounts",
   "private": true,
   "type": "module",
-  "engines": { "node": "22.x" },
-  "dependencies": { "@vercel/blob": "2.8.2" }
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.8.2",
+    "jose": "6.3.1"
+  },
+  "scripts": {
+    "test": "node --test test/accounts.test.js",
+    "local": "node test/serve.mjs"
+  }
 }
