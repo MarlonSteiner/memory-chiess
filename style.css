@@ -116,9 +116,56 @@ h1 br { display: block; }
 
 /* ---------- Online rooms ---------- */
 
-#account-bar { display: flex; align-items: center; justify-content: center; gap: 4px; flex-wrap: wrap; font-size: 17px; font-weight: 700; }
-#account-bar b { color: var(--rose); }
-#account-form { display: contents; }
+#account-bar { display: flex; justify-content: center; gap: 8px; max-width: 100%; }
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 15px 0 8px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--cream);
+  border: 3px solid var(--pink-deep);
+  border-radius: 99px;
+  transition: transform .1s;
+}
+.chip:active { transform: scale(.96); }
+.chip > svg { width: 28px; height: 28px; flex: none; }
+.chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip.purse { flex: none; padding-left: 9px; font-variant-numeric: tabular-nums; }
+.chip.purse.broke { padding-right: 6px; border-color: var(--rose-btn); }
+.chip i { display: grid; place-items: center; width: 26px; height: 26px; margin-left: 4px; font-style: normal; font-size: 20px; line-height: 1; color: #fff; background: var(--rose-btn); border-radius: 50%; }
+.money { vertical-align: middle; display: inline-flex; align-items: center; gap: .28em; white-space: nowrap; font-weight: 800; font-variant-numeric: tabular-nums; }
+.money .coin { width: 1.35em; height: 1.35em; flex: none; }
+.hint b { vertical-align: middle; }
+.hint b + .money { margin-left: .5em; }
+#account-form:not([hidden]), #name-form { display: contents; }
+.providers { display: grid; gap: 10px; width: min(100%, 400px); flex: none; }
+.providers:empty { display: none; }
+.provider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 54px;
+  font-size: 19px;
+  font-weight: 700;
+  border-radius: 20px;
+}
+.provider svg { width: 22px; height: 22px; }
+.provider.apple { color: #fff; background: #000; }
+.provider.google { color: #1f1f1f; background: #fff; box-shadow: inset 0 0 0 1.5px #747775; }
+.provider:disabled { opacity: .55; }
+#me-connect { display: grid; justify-items: center; gap: 10px; width: 100%; flex: none; }
+#me-connect .note { margin: 0; }
+#purse-slots { display: flex; gap: 14px; }
+#purse-slots .coin { width: 78px; height: 78px; filter: grayscale(1) opacity(.28); }
+#purse-slots .on .coin { filter: none; animation: pop .45s cubic-bezier(.3, 1.7, .5, 1); }
+#purse .hint { max-width: 24em; }
+a.btn { display: grid; place-items: center; text-decoration: none; }
 #delete-form .field { margin-top: 10px; }
 .note { max-width: 30ch; margin: 4px auto 0; font-size: 15px; font-weight: 600; text-align: center; opacity: .8; }
 .btn.danger { background: #d9534f; box-shadow: 0 5px 0 #b33a36; }
@@ -138,7 +185,7 @@ a.link { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .bet button:disabled { opacity: .4; }
 .bet button[hidden] { display: none; }
-#bet-amount { grid-column: 2; text-align: center; font-size: 24px; font-weight: 800; }
+#bet-amount { grid-column: 2; display: grid; place-items: center; font-size: 24px; font-weight: 800; }
 #bet-result { font-size: 19px; font-weight: 800; }
 .hint { min-height: 1.3em; font-size: 17px; font-weight: 600; text-align: center; }
 label.label { display: block; }
@@ -238,7 +285,9 @@ label.label { display: block; }
   translate: -50% -50%;
   perspective: 500px;
   animation: pop .38s cubic-bezier(.3, 1.6, .5, 1) backwards;
+  animation-delay: calc(var(--order) * 22ms);
 }
+.blooming .slot { animation-delay: calc(var(--order) * 22ms + 520ms); }
 .flip { position: absolute; inset: 0; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; transition: transform .48s cubic-bezier(.4, 0, .2, 1); }
 .side { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .front { transform: rotateY(180deg); }
@@ -364,6 +413,44 @@ label.label { display: block; }
   h1 br { display: none; }
 }
 
+/* ---------- Between screens ---------- */
+
+.sprout > *, .sprout > form > * { animation: sprout .42s cubic-bezier(.3, 1.4, .5, 1) backwards; }
+.sprout > #hero { animation: sprout .42s cubic-bezier(.3, 1.4, .5, 1) backwards, sway 4s ease-in-out infinite; }
+.sprout > :nth-child(2) { animation-delay: 35ms; }
+.sprout > :nth-child(3) { animation-delay: 70ms; }
+.sprout > :nth-child(4) { animation-delay: 105ms; }
+.sprout > :nth-child(n + 5) { animation-delay: 140ms; }
+
+#curtain { position: fixed; inset: 0; z-index: 80; overflow: hidden; }
+#curtain.open { pointer-events: none; }
+#curtain > * { position: absolute; left: 50%; top: 50%; }
+.curtain-petal {
+  --w: calc(var(--reach) * .92);
+  width: var(--w);
+  height: var(--reach);
+  margin: calc(var(--reach) * -1) 0 0 calc(var(--w) / -2);
+  transform-origin: 50% 100%;
+  will-change: transform;
+  animation: petal-close .5s cubic-bezier(.25, .8, .35, 1) backwards;
+  animation-delay: calc(var(--i) * 16ms);
+  transform: rotate(var(--a));
+}
+.curtain-petal.front { animation-delay: calc(var(--i) * 16ms + 70ms); }
+.open .curtain-petal { animation: petal-open .62s cubic-bezier(.55, 0, .45, 1) forwards; animation-delay: calc(var(--i) * 16ms); }
+.open .curtain-petal.back { animation-delay: calc(var(--i) * 16ms + 80ms); }
+.curtain-heart { width: 46vmin; height: 46vmin; max-width: 300px; max-height: 300px; border-radius: 50%; background: #fff0f5; translate: -50% -50%; animation: pop .34s cubic-bezier(.3, 1.5, .5, 1) .3s backwards; }
+.curtain-buddy { width: 36vmin; height: 36vmin; max-width: 230px; max-height: 230px; translate: -50% -50%; animation: pop .38s cubic-bezier(.3, 1.7, .5, 1) .38s backwards; }
+.open .curtain-heart, .open .curtain-buddy { animation: tuck .3s cubic-bezier(.5, -.5, .8, .5) forwards; }
+.curtain-star { width: 26px; height: 26px; margin: -13px; opacity: 0; }
+.open .curtain-star { animation: star-out .7s ease-out .12s; }
+
+.gust { position: fixed; inset: 0; z-index: 70; overflow: hidden; pointer-events: none; }
+.gust span { position: absolute; left: -40px; top: var(--top); width: var(--w); height: calc(var(--w) * 1.5); animation: gust .95s cubic-bezier(.35, .1, .5, 1) var(--d) both; }
+
+.blink { transform-origin: 506px 379px; animation: blink 4.6s ease-in-out infinite; }
+.hug { transform-origin: 500px 640px; animation: hug 2.3s ease-in-out infinite; }
+
 /* ---------- Sheets ---------- */
 
 .sheet {
@@ -405,6 +492,14 @@ ol li::marker { color: var(--rose); font-weight: 800; }
 #petals { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 #petals span { position: absolute; top: -40px; width: 28px; height: 28px; animation: fall 4s linear infinite; }
 
+@keyframes sprout { from { opacity: 0; transform: translateY(22px) scale(.94); } }
+@keyframes petal-close { from { transform: rotate(calc(var(--a) - 55deg)) translateY(-112%); } }
+@keyframes petal-open { to { transform: rotate(calc(var(--a) + 55deg)) translateY(-112%); } }
+@keyframes tuck { to { scale: 0; rotate: 25deg; } }
+@keyframes star-out { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.2) rotate(90deg); } }
+@keyframes gust { from { transform: translate(0, 0) rotate(var(--r)); } to { transform: translate(calc(100vw + 90px), 14vh) rotate(calc(var(--r) + 300deg)); } }
+@keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
+@keyframes hug { 50% { transform: scale(.965, 1.02); } }
 @keyframes pop { from { scale: 0; opacity: 0; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes bump { 40% { transform: scale(1.5); } }
@@ -424,6 +519,6 @@ ol li::marker { color: var(--rose); font-weight: 800; }
 @keyframes fall { to { transform: translateY(110dvh) rotate(300deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  #hero, #dice.ready, #winner-art svg, #board.picking .slot:not(.up) .back { animation: none; }
+  #hero, .blink, .hug, #dice.ready, #winner-art svg, #board.picking .slot:not(.up) .back { animation: none; }
   #petals, .bloom { display: none; }
 }

@@ -28,13 +28,13 @@ A color with no chips left is rolled again.
 
 Tap Online, create a room and share the 5-letter code or invite link. Up to 4 players join from their own phones, and the host starts the game. If a phone locks or the app closes, tap Rejoin room on the menu.
 
-Online play needs an account with a username and password. New players get PHP100'000 of play money. The host picks the bet in the lobby, from PHP1'000 up in steps of PHP500, and never above what the poorest player has. Winners share all the bets. A game that isn't finished costs nobody anything.
+Online play needs an account: continue with Google or Apple, or use a name and password. New players get 100'000 coins of play money. The host picks the bet in the lobby, from 1'000 up in steps of 500, and never above what the poorest player has. Winners share all the bets. A game that isn't finished costs nobody anything. Out of coins? In the iPhone app, three short ads fill the purse again.
 
 Phones connect through HiveMQ's free public MQTT relay, so there is no server to run. Room data is encrypted with a key made from the room code, and rooms disappear from the relay after a day. The relay has no uptime guarantee; swapping it means changing `net.js`.
 
 ## Accounts server
 
-`server/` is a small Vercel function that keeps accounts and balances in a private Vercel Blob store. Passwords are stored as scrypt hashes. The result of a game is reported by the players' phones, so a player could fake a win against the people in their own game, but nobody can be charged for a game they didn't join.
+`server/` is a small Vercel function that keeps accounts and balances in a private Vercel Blob store. Passwords are stored as scrypt hashes, and Google and Apple sign-ins as a scrambled ID number, never an email address. `npm test` checks the rules; `npm run local` runs it on your computer with nothing saved. The result of a game is reported by the players' phones, so a player could fake a win against the people in their own game, but nobody can be charged for a game they didn't join.
 
 ## iPhone app
 
@@ -44,7 +44,7 @@ Phones connect through HiveMQ's free public MQTT relay, so there is no server to
 cd app && npm install && ./build-sim.sh
 ```
 
-That copies the web files into the app, builds it and opens it in the iPhone Simulator. `npm run open` opens the project in Xcode. [app/STORE.md](app/STORE.md) lists what to fill in on App Store Connect. Updates to the website go live on push; the App Store version only changes when a new build is submitted.
+That copies the web files into the app, builds it and opens it in the iPhone Simulator. `app/native` holds the few Swift parts: Apple and Google sign-in, and the ads. `npm run open` opens the project in Xcode. [app/STORE.md](app/STORE.md) lists what to fill in on App Store Connect. Updates to the website go live on push; the App Store version only changes when a new build is submitted.
 
 ## Run locally
 
@@ -52,4 +52,4 @@ That copies the web files into the app, builds it and opens it in the iPhone Sim
 python3 -m http.server 4180
 ```
 
-Plain HTML, CSS and JavaScript, no build step. All the art is drawn as SVG in `art.js`.
+Plain HTML, CSS and JavaScript, no build step. All the art is SVG, in `art.js` and `drawings.js` (the characters, from `docs/art`).

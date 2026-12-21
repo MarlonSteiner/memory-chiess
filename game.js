@@ -7,7 +7,7 @@ const COLORS = [
 ];
 const BLACK = { id: 'black', name: 'black', edge: '#231c20', fill: '#3a3136', light: '#4b4046' };
 const BUDDIES = [
-  { shape: 'flower', face: 'smile',  edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' },
+  { shape: 'tulip' },
   { shape: 'star',   face: 'joy',    edge: '#f2bd45', fill: '#ffe08a', light: '#fff0bd' },
   { shape: 'cloud',  face: 'wink',   edge: '#7db8e6', fill: '#bfe0f8', light: '#e0f0fc' },
   { shape: 'clover', face: 'ooh',    edge: '#79c495', fill: '#b7e6c5', light: '#dbf3e2' },
@@ -27,6 +27,8 @@ const DICE_FACES = [...COLORS, BLACK];
 const SAVE_KEY = 'memory-chiess:save';
 const NAMES_KEY = 'memory-chiess:names';
 const ROOM_KEY = 'memory-chiess:room';
+const START_BALANCE = 100000;
+const ADS_FOR_REFILL = 3;
 const MAX_PLAYERS = 4;
 const MIN_BET = 1000;
 const BET_STEP = 500;
@@ -57,9 +59,7 @@ let online = null;    // { code, me, host, seq, status, lobby, room, joining }; 
 
 /* ---------- Menu ---------- */
 
-function show(id) {
-  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
-}
+const show = Stage.show;
 
 function renderNames() {
   for (const b of document.querySelectorAll('[data-count]')) {
@@ -99,23 +99,98 @@ function openMenu() {
 function renderAccountBar() {
   const bar = $('#account-bar');
   if (Account.signedIn) {
-    bar.innerHTML = `<span></span><b>${money(Account.balance)}</b><button class="link">Account</button>`;
-    bar.querySelector('span').textContent = Account.name;
-    bar.querySelector('button').onclick = openMe;
+    const broke = !enoughMoney();
+    bar.innerHTML = `<button class="chip who" aria-label="Your account">${Art.buddy(BUDDIES[0])}<span>${safe(Account.name)}</span></button>` +
+      `<button class="chip purse${broke ? ' broke' : ''}" aria-label="${broke ? 'Get more coins' : 'Your coins'}">${money(Account.balance)}${broke ? '<i>+</i>' : ''}</button>`;
+    const [who, purse] = bar.children;
+    who.onclick = openMe;
+    purse.onclick = broke ? () => openPurse() : openMe;
   } else {
-    bar.innerHTML = '<button class="link">Sign in</button>';
+    bar.innerHTML = `<button class="chip who">${Art.buddy(BUDDIES[0])}<span>Sign in</span></button>`;
     bar.querySelector('button').onclick = () => withAccount(openMenu);
   }
 }
 
 // Online play needs an account, so this asks for one first if the phone isn't signed in.
+// "then" is the same thing in words that survive a trip to Google's or Apple's website and back.
 let afterAccount = openMenu;
-function withAccount(next) {
+let then = {};
+let proof = null; // a good Google or Apple sign-in that still needs a player name
+function withAccount(next, room = null) {
   if (Account.signedIn) return next();
   afterAccount = next;
+  then = room === null ? {} : { online: true, room };
   $('#account-error').textContent = '';
   $('#password').value = '';
+  usePassword(!SignIn.providers.length);
   show('account');
+}
+
+function usePassword(on) {
+  $('#account-form').hidden = !on;
+  $('#use-password').hidden = on;
+}
+
+const LOGOS = {
+  apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.05 12.54c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.1-2.01-3.77-2.04-1.6-.16-3.13.94-3.94.94-.82 0-2.07-.92-3.4-.9-1.75.03-3.37 1.02-4.27 2.58-1.82 3.16-.46 7.84 1.31 10.4.87 1.26 1.9 2.67 3.26 2.62 1.31-.05 1.8-.85 3.38-.85 1.58 0 2.03.85 3.41.82 1.41-.02 2.3-1.28 3.16-2.55 1-1.46 1.41-2.88 1.43-2.95-.03-.01-2.75-1.06-2.79-4.16ZM14.46 4.9c.72-.88 1.21-2.09 1.08-3.3-1.04.04-2.3.69-3.05 1.56-.67.78-1.26 2.02-1.1 3.21 1.16.09 2.35-.59 3.07-1.47Z"/></svg>',
+  google: '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
+};
+const brand = (p) => p[0].toUpperCase() + p.slice(1);
+
+function renderProviders(box, list, words) {
+  box.innerHTML = list.map((p) => `<button class="provider ${p}" data-provider="${p}">${LOGOS[p]}${words} ${brand(p)}</button>`).join('');
+  for (const b of box.children) b.onclick = () => continueWith(b.dataset.provider);
+}
+
+const accountMessage = (text) => { $(Account.signedIn ? '#me-error' : '#account-error').textContent = text; };
+
+async function continueWith(provider) {
+  const buttons = document.querySelectorAll('.provider');
+  buttons.forEach((b) => { b.disabled = true; });
+  accountMessage('One moment…');
+  try {
+    const got = await SignIn.start(provider, Account.signedIn ? { me: true } : then);
+    accountMessage('');
+    if (got) await useProof(got);
+  } catch (e) {
+    accountMessage(e.message);
+  }
+  buttons.forEach((b) => { b.disabled = false; });
+}
+
+async function useProof(got) {
+  const connecting = Account.signedIn;
+  const { needsName } = await Account.enterWith(got);
+  if (connecting) return openMe();
+  if (!needsName) return afterAccount();
+  proof = got;
+  $('#name-error').textContent = '';
+  show('pick-name');
+}
+
+async function saveName() {
+  const button = $('#save-name');
+  button.disabled = true;
+  $('#name-error').textContent = 'One moment…';
+  try {
+    await Account.enterWith(proof, $('#new-name').value.trim());
+    proof = null;
+    afterAccount();
+  } catch (e) {
+    $('#name-error').textContent = e.message;
+  }
+  button.disabled = false;
+}
+
+// Back from Google's or Apple's website: carry on where the player left.
+async function finishSignIn({ then: to = {}, proof: got, error }) {
+  const online = () => openOnline(to.room || '');
+  if (to.me && Account.signedIn) openMe();
+  else withAccount(to.online ? online : openMenu, to.online ? to.room : null);
+  if (error) accountMessage(error);
+  if (!got) return;
+  accountMessage('One moment…');
+  try { await useProof(got); } catch (e) { accountMessage(e.message); }
 }
 
 async function enterAccount(action) {
@@ -133,9 +208,20 @@ async function enterAccount(action) {
 }
 
 function openMe() {
-  $('#me-who').textContent = `Signed in as ${Account.name} with ${money(Account.balance)}.`;
+  $('#me-who').innerHTML = `<b>${safe(Account.name)}</b> ${money(Account.balance)}`;
   $('#me-error').textContent = '';
-  $('#delete-password').value = '';
+  const { links } = Account;
+  const more = SignIn.providers.filter((p) => !links.includes(p));
+  $('#me-connect').hidden = !links.length && !more.length;
+  $('#connect-note').textContent = links.length ? `Connected to ${links.map(brand).join(' and ')}.` : 'Connect one and never type a password again.';
+  renderProviders($('#me-connect .providers'), more, 'Connect');
+  const field = $('#delete-password');
+  const typed = Account.hasPassword;
+  $('#delete-note').textContent = `This removes your account and your coins for good. Type ${typed ? 'your password' : `"${Account.name}"`} to confirm.`;
+  field.type = typed ? 'password' : 'text';
+  field.autocomplete = typed ? 'current-password' : 'off';
+  field.placeholder = typed ? 'Password' : Account.name;
+  field.value = '';
   show('me');
 }
 
@@ -146,12 +232,60 @@ async function deleteAccount() {
   button.disabled = true;
   $('#me-error').textContent = 'One moment…';
   try {
-    await Account.remove($('#delete-password').value);
+    const typed = $('#delete-password').value;
+    await Account.remove(Account.hasPassword ? { password: typed } : { name: typed });
     leaveAccount();
   } catch (e) {
     $('#me-error').textContent = e.message;
   }
   button.disabled = false;
+}
+
+/* ---------- Purse ---------- */
+
+// An empty purse fills up again after three ads. Ads only exist in the app, so the website points there.
+let ads = null; // { available, privacy }
+async function openPurse() {
+  renderPurse();
+  show('purse');
+  if (Config.native) {
+    ads = await Native.call('prepareAds').catch(() => ({ available: false }));
+    renderPurse();
+  }
+}
+
+function renderPurse(status = '') {
+  const full = enoughMoney();
+  const seen = full ? ADS_FOR_REFILL : Account.ads;
+  $('#purse-title').textContent = full ? 'All filled up!' : 'Out of coins';
+  $('#purse-slots').innerHTML = Array.from({ length: ADS_FOR_REFILL }, (_, i) => `<span class="${i < seen ? 'on' : ''}">${Art.coin()}</span>`).join('');
+  $('#purse-slots').setAttribute('aria-label', `${seen} of ${ADS_FOR_REFILL}`);
+  $('#purse-text').innerHTML = full ? `You have ${money(Account.balance)} again.`
+    : Config.native ? `Watch ${ADS_FOR_REFILL} short ads and get ${money(START_BALANCE)}`
+      : `Refills are in the iPhone and iPad app. ${Config.appStore ? 'Sign in there with the same account.' : 'It will be on the App Store soon.'}`;
+  const button = $('#watch-ad');
+  button.hidden = !full && !Config.native;
+  button.disabled = !full && !ads?.available;
+  button.textContent = full ? 'Play online' : `Watch ad ${seen + 1} of ${ADS_FOR_REFILL}`;
+  $('#get-app').hidden = full || Config.native || !Config.appStore;
+  $('#get-app').href = Config.appStore;
+  $('#purse-status').textContent = status || (!full && Config.native && ads && !ads.available ? 'No ads right now. Try again later.' : '');
+  $('#ad-privacy').hidden = !ads?.privacy;
+}
+
+async function watchAd() {
+  if (enoughMoney()) return openOnline();
+  $('#watch-ad').disabled = true;
+  $('#purse-status').textContent = 'Getting an ad…';
+  let status = '';
+  try {
+    const { rewarded } = await Native.call('showAd').catch(() => { throw new Error('No ad came through. Try again in a moment.'); });
+    if (rewarded) await Account.watchedAd();
+    else status = 'Watch it to the end to get your coins.';
+  } catch (e) {
+    status = e.message;
+  }
+  renderPurse(status);
 }
 
 /* ---------- Game setup ---------- */
@@ -180,11 +314,10 @@ function newGame() {
 // Draws the board straight from the current state, with no animation.
 function startBoard() {
   session++;
-  chain = Promise.resolve();
   $('#end-sheet').hidden = true;
-  show('game');
   renderPlayers();
   renderChips();
+  chain = show('game'); // the first move waits until the board is in view
   if (online && game.bet) Account.stake(game.id, game.bet).catch(() => {});
   if (game.pending) spinTo(DICE_FACES.find((f) => f.id === game.pending));
   settle();
@@ -214,7 +347,7 @@ function renderChips() {
     el.setAttribute('aria-label', `Hidden chip ${i + 1}`);
     el.style.left = `${slots[i].x}%`;
     el.style.top = `${slots[i].y}%`;
-    el.style.animationDelay = `${i * 22}ms`;
+    el.style.setProperty('--order', i);
     // The back art depends on the slot, never on the color underneath.
     el.innerHTML = `<div class="flip"><div class="side back">${Art.chipBack(100 + i)}</div><div class="side front">${Art.chipFront(color, 200 + i)}</div></div>`;
     box.append(el);
@@ -223,7 +356,7 @@ function renderChips() {
 
 function say(html) { $('#bubble').innerHTML = `<span>${html}</span>`; }
 const dot = (c) => `<i class="dot" style="background:${c.fill};border-color:${c.edge}"></i>`;
-const money = (n) => `PHP${String(n).replace(/\B(?=(\d{3})+$)/g, "'")}`;
+const money = (n) => `<span class="money">${Art.coin()}${String(n).replace(/\B(?=(\d{3})+$)/g, "'")}</span>`;
 const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const current = () => game.players[game.turn];
 const isMine = () => !online || current().id === online.me;
@@ -482,7 +615,7 @@ async function settleBet(winners) {
     await Account.stake(id, bet).catch(() => {}); // in case the first try never got through
     const { delta } = await Account.settle(id, bet, players.map((p) => p.id), winners.map((p) => p.id));
     if (game.id !== id) return;
-    line.textContent = delta > 0 ? `You won ${money(delta)}!` : delta < 0 ? `You lost ${money(-delta)}` : 'Nobody lost any money';
+    line.innerHTML = delta > 0 ? `You won ${money(delta)}` : delta < 0 ? `You lost ${money(-delta)}` : 'Nobody lost any coins';
   } catch (e) {
     if (game.id === id) line.textContent = e.message;
   }
@@ -497,7 +630,6 @@ function makeCode() {
 
 const cleanCode = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 const enoughMoney = () => Account.balance >= MIN_BET;
-const NOT_ENOUGH = `You need at least ${money(MIN_BET)} to play online.`;
 const seat = () => ({ id: Account.id, name: Account.name, balance: Account.balance });
 
 function roomMessage(a = null, g = game) {
@@ -506,9 +638,9 @@ function roomMessage(a = null, g = game) {
 }
 
 function openOnline(code = '', error = '') {
-  if (!Account.signedIn) return withAccount(() => openOnline(code, error));
+  if (!Account.signedIn) return withAccount(() => openOnline(code, error), code);
   leaveRoom();
-  $('#online-who').textContent = `Playing as ${Account.name} with ${money(Account.balance)}`;
+  $('#online-who').innerHTML = `<b>${safe(Account.name)}</b> ${money(Account.balance)}`;
   $('#join-code').value = code;
   $('#online-error').textContent = error;
   setOnlineBusy(false);
@@ -561,10 +693,7 @@ function showNet(up) {
 }
 
 async function createRoom() {
-  if (!enoughMoney()) {
-    $('#online-error').textContent = NOT_ENOUGH;
-    return;
-  }
+  if (!enoughMoney()) return openPurse();
   setOnlineBusy(true);
   try {
     const code = makeCode();
@@ -584,10 +713,7 @@ async function joinRoom(code = cleanCode($('#join-code').value)) {
     return;
   }
   // Going back to a game you're already in is always allowed, even with an empty purse.
-  if (!enoughMoney() && store.get(ROOM_KEY)?.code !== code) {
-    $('#online-error').textContent = NOT_ENOUGH;
-    return;
-  }
+  if (!enoughMoney() && store.get(ROOM_KEY)?.code !== code) return openPurse();
   setOnlineBusy(true);
   $('#online-error').textContent = 'Looking for the room…';
   try {
@@ -687,7 +813,7 @@ function renderLobby() {
     li.querySelector('span').textContent = p.id === online.me ? `${p.name} (you)` : p.name;
     $('#lobby-list').append(li);
   });
-  $('#bet-amount').textContent = money(online.bet);
+  $('#bet-amount').innerHTML = money(online.bet);
   $('#bet-down').hidden = $('#bet-up').hidden = !isHost;
   $('#bet-down').disabled = online.bet <= MIN_BET;
   $('#bet-up').disabled = online.bet >= maxBet();
@@ -711,7 +837,7 @@ function startRoomGame() {
 
 async function shareRoom() {
   // Inside the iPhone app the page isn't on the web, so invites point to the website.
-  const home = location.protocol === 'https:' ? `${location.origin}${location.pathname}` : 'https://marlonsteiner.github.io/memory-chiess/';
+  const home = location.protocol === 'https:' ? `${location.origin}${location.pathname}` : Config.site;
   const url = `${home}?room=${online.code}`;
   const text = `Play Memory Chiess with me! Room code: ${online.code}`;
   try {
@@ -751,7 +877,7 @@ function init() {
     const art = Art.svg(100, Art.face(f === BLACK ? 'sleep' : f.face, 50, 50, 56, ink));
     return `<div class="dice-face" style="--side:${CUBE[i].side};background:${f.fill};border-color:${f.edge}">${art}</div>`;
   }).join('');
-  const stars = [[8, 12, 1.2], [90, 8, 0.9], [5, 52, 0.8], [94, 46, 1.1], [12, 90, 1], [88, 92, 1.3], [50, 4, 0.7], [52, 97, 0.8]];
+  const stars = [[8, 12, 1.2], [90, 8, 0.9], [5, 52, 0.8], [94, 46, 1.1], [12, 90, 1], [88, 92, 1.3], [32, 4, 0.7], [52, 97, 0.8]];
   $('#sky').innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${stars.map(([x, y, s], i) => Art.sparkle(x, y, s * 0.22, i % 2 ? '#ffffff' : '#ffe9a6', i * 20)).join('')}</svg>`;
 
   for (const b of document.querySelectorAll('[data-count]')) {
@@ -768,12 +894,20 @@ function init() {
     withAccount(() => {
       openOnline(room.code, 'Looking for the room…');
       joinRoom(room.code);
-    });
+    }, room.code);
   });
   $('#play-online').addEventListener('click', () => openOnline());
   $('#account-form').addEventListener('submit', (e) => { e.preventDefault(); enterAccount('login'); });
   $('#sign-up').addEventListener('click', () => enterAccount('register'));
   $('#account-back').addEventListener('click', openMenu);
+  $('#use-password').addEventListener('click', () => { usePassword(true); accountMessage(''); $('#username').focus(); });
+  $('#name-form').addEventListener('submit', (e) => { e.preventDefault(); saveName(); });
+  $('#name-back').addEventListener('click', openMenu);
+  $('#watch-ad').addEventListener('click', watchAd);
+  $('#purse-back').addEventListener('click', openMenu);
+  $('#ad-privacy').addEventListener('click', () => Native.call('showAdPrivacy').catch(() => {}));
+  renderProviders($('#account .providers'), SignIn.providers, 'Continue with');
+  document.querySelectorAll('[data-money]').forEach((el) => { el.innerHTML = money(+el.dataset.money); });
   $('#sign-out').addEventListener('click', () => { Account.signOut(); leaveAccount(); });
   $('#delete-form').addEventListener('submit', (e) => { e.preventDefault(); deleteAccount(); });
   $('#me-back').addEventListener('click', openMenu);
@@ -804,6 +938,8 @@ function init() {
   });
 
   openMenu();
+  const back = SignIn.resume();
+  if (back) finishSignIn(back);
   const invite = cleanCode(new URLSearchParams(location.search).get('room') || '');
   if (invite) {
     history.replaceState(null, '', location.pathname);

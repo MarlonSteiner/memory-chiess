@@ -114,11 +114,20 @@
       `<path d="${blob(503, 497, 117, 15)}" fill="#fff0c2"/>`);
   }
 
+  // Characters from drawings.js are 1024 units wide; everything here works in 100.
+  const drawn = (parts, scale = 100 / 1024) => `<g transform="scale(${scale})">${parts.join('')}</g>`;
+
   function buddy(p, seed = 1) {
+    if (p.shape === 'tulip') {
+      const t = Drawings.tulip;
+      return svg(100, `<g transform="translate(-15 -5) scale(.131)">${t['tulip-cup']}${t.face}</g>`);
+    }
     return svg(100, wash(50, 50, 48, p, seed, p.shape) +
       `<path d="${blob(50, 50, 27, seed + 5, "circle", 0.06)}" fill="#fff7dc"/>` +
       face(p.face, 50, 50, 27));
   }
+
+  const coin = () => `<svg class="coin" viewBox="0 0 1024 1024" role="img" aria-label="coins">${Object.values(Drawings.coin).join('')}</svg>`;
 
   // Built from separate petals so each one can unfold on its own when the flower blooms.
   function bloom(pal) {
@@ -129,23 +138,11 @@
     return svg(100, petals + `<g class="petal" style="--p:190ms"><circle cx="50" cy="50" r="13" fill="#f6c95f"/><circle cx="50" cy="50" r="8.5" fill="#fff4d6"/></g>`);
   }
 
-  // Four heart leaves unfold from the middle. All the outlines go down first and all the fills
-  // on top, so the lines inside disappear and the clover reads as one shape.
+  // Four heart leaves unfold from the middle, then the face pops up.
   function clover() {
-    const ink = '#2c2a26', leaf = '#8ad68e', shine = '#c9f0c4', cheek = '#62c26e';
-    const shape = 'M50 56C36 48 19 35 26 20 31 9 45 10 50 22 55 10 69 9 74 20 81 35 64 48 50 56Z';
-    const layer = (body) => [0, 1, 2, 3].map((k) =>
-      `<g transform="rotate(${45 + k * 90} 50 50)"><g class="petal" style="--p:${k * 50}ms">${body}</g></g>`).join('');
-    const stem = 'M52 60C53 74 55 84 60 96';
-    return svg(100,
-      `<g class="petal" style="--p:0ms"><path d="${stem}" fill="none" stroke="${ink}" stroke-width="9.4" stroke-linecap="round"/>` +
-      `<path d="${stem}" fill="none" stroke="${leaf}" stroke-width="4.8" stroke-linecap="round"/></g>` +
-      layer(`<path d="${shape}" fill="${ink}" stroke="${ink}" stroke-width="5.6" stroke-linejoin="round"/>`) +
-      layer(`<path d="${shape}" fill="${leaf}"/><path d="M35 27q3-5 7-2t7-1" fill="none" stroke="${shine}" stroke-width="3.6" stroke-linecap="round"/>`) +
-      `<g class="petal" style="--p:200ms"><circle cx="50" cy="50" r="19" fill="${leaf}"/>` +
-      `<ellipse cx="37.5" cy="54" rx="4.6" ry="3.4" fill="${cheek}"/><ellipse cx="62.5" cy="54" rx="4.6" ry="3.4" fill="${cheek}"/>` +
-      `<circle cx="42.5" cy="48.5" r="2.5" fill="${ink}"/><circle cx="57.5" cy="48.5" r="2.5" fill="${ink}"/>` +
-      `<path d="M47 53q3 3 6 0" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"/></g>`);
+    const c = Drawings.clover;
+    return svg(100, ['stem', 'upper-left-leaf', 'upper-right-leaf', 'lower-right-leaf', 'lower-left-leaf', 'face']
+      .map((part, k) => `<g class="petal" style="--p:${k * 40}ms">${drawn([c[part]])}</g>`).join(''));
   }
 
   // The small soft clovers that float around the big ones.
@@ -153,32 +150,27 @@
     return svg(100, `<g class="petal" style="--p:60ms">${wash(50, 50, 44, { edge: '#6cc876', fill: '#93dc96', light: '#c0efbb' }, seed, 'clover')}</g>`);
   }
 
-  // The dice's black side: a little swirl with big shiny eyes, dropped so it lands with a squash.
-  function poop() {
-    const eye = (x) => `<circle cx="${x}" cy="70" r="7.3" fill="#231f20"/><circle cx="${x + 2.6}" cy="67.6" r="2.7" fill="#fff"/><circle cx="${x - 3.8}" cy="73.6" r="1.3" fill="#fff"/>`;
-    return svg(100, `<g class="plop">` +
-      `<path d="M69.5 3.5C80 10 82 24 73.5 31.5C84 33.5 91 40 90 48C89.5 53 86 57.5 80.5 58C90 60 97.5 66 97.5 75C97.5 88 84 96 50 96.5C16 96.5 3 87 3 74C3 65 11 58 21 58.5C17 55 16.5 49 17 46C18 38 25 33 33 33C30 27 33 23 44 19.5C56 15 64 11 69.5 3.5Z" fill="#85593f" stroke="#724d35" stroke-width="3" stroke-linejoin="round"/>` +
-      eye(35) + eye(67) +
-      `<circle cx="33" cy="83.5" r="3" fill="#f5c4d8"/><circle cx="69.5" cy="84" r="3" fill="#f5c4d8"/>` +
-      `<path d="M43.5 81.5Q50 87 57 80.5" fill="none" stroke="#231f20" stroke-width="1.6" stroke-linecap="round"/></g>`);
-  }
+  // The dice's black side: a sleepy swirl with a bow, dropped so it lands with a squash.
+  const poop = () => svg(100, `<g class="plop">${drawn(Object.values(Drawings.poop))}</g>`);
 
+  // The mascot: a tulip hugging a dice. The parts are named so it can blink and squeeze.
   function hero() {
-    const pal = { edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' };
-    const dots = [[100, 34], [86, 37], [160, 72], [152, 58], [152, 136], [140, 147], [58, 147], [46, 134], [40, 72], [48, 58]]
-      .map(([x, y], i) => `<ellipse cx="${x}" cy="${y}" rx="5.4" ry="4" fill="#f58fb0" transform="rotate(${i * 36} ${x} ${y})"/>`).join('');
-    const leaf = (x, y, rot) => `<ellipse cx="${x}" cy="${y}" rx="17" ry="9.5" fill="#bcdcc0" transform="rotate(${rot} ${x} ${y})"/>`;
-    return svg(200,
-      `<path d="M101 150C97 168 104 178 100 196" fill="none" stroke="#93bd9c" stroke-width="10" stroke-linecap="round"/>` +
-      leaf(79, 180, 18) + leaf(122, 180, -18) +
-      wash(100, 90, 84, pal, 21, 'flower') + dots +
-      `<path d="${blob(100, 92, 37, 31, 'circle', 0.07)}" fill="#f8cd63"/>` +
-      `<path d="${blob(101, 92, 31, 32, 'circle', 0.05)}" fill="#fff4d6"/>` +
-      face('smile', 100, 90, 34) +
-      sparkle(24, 166, 0.9, '#f6c544', 15) + sparkle(172, 170, 0.75, '#f6c544', -10) + sparkle(44, 186, 0.55, '#f6c544', 30));
+    const t = Drawings.tulip;
+    const cheeks = t.face.indexOf('<ellipse fill="#F589B1"'); // the eyes come first, and only they blink
+    const face = `${t.face.slice(0, cheeks).replace('<g>', '<g><g class="blink">')}</g>${t.face.slice(cheeks)}`;
+    return svg(100, sparkle(13, 22, 0.42, '#f6c544', 15) + sparkle(89, 27, 0.34, '#f6c544', -10) + sparkle(84, 82, 0.26, '#f6c544', 30) +
+      drawn([t['stem-and-feet'], t['tulip-cup'], face, t['pastel-die'], `<g class="hug">${t['hugging-leaves']}</g>`]));
   }
 
-  const api = { blob, wash, face, svg, sparkle, chipFront, chipBack, board, buddy, bloom, clover, cloverling, poop, hero, WOOD, INK };
+  // One petal of the curtain that closes and blooms open between the menu and a game. Its tip sits at the bottom.
+  function curtainPetal(pal) {
+    const shape = 'M50 200C31 200 23 184 16 164C4 128 -4 100 -2 66C0 24 22 1 48 2C54 2 56 7 60 3C84 4 101 28 102 68C103 102 95 130 83 165C76 185 68 200 50 200Z';
+    return `<svg viewBox="0 0 100 200" preserveAspectRatio="none" aria-hidden="true"><path d="${shape}" fill="${pal.edge}"/>` +
+      `<path d="${shape}" fill="${pal.fill}" transform="translate(5.5 4) scale(.9 .965)"/>` +
+      `<path d="M52 170C38 170 34 152 29 134C23 112 20 90 23 66C27 38 38 24 50 24C64 24 76 40 77 68C78 96 74 116 69 138C65 156 62 170 52 170Z" fill="${pal.light}" opacity=".55"/></svg>`;
+  }
+
+  const api = { blob, wash, face, svg, sparkle, chipFront, chipBack, board, buddy, bloom, clover, cloverling, poop, hero, coin, curtainPetal, WOOD, INK };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Art = api;
 })(this);
