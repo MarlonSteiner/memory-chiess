@@ -450,8 +450,8 @@ label.label { display: block; }
 .gust { position: fixed; inset: 0; z-index: 70; overflow: hidden; pointer-events: none; }
 .gust span { position: absolute; left: -40px; top: var(--top); width: var(--w); height: calc(var(--w) * 1.5); animation: gust .95s cubic-bezier(.35, .1, .5, 1) var(--d) both; }
 
-.blink { transform-origin: 506px 379px; animation: blink 4.6s ease-in-out infinite; }
-.hug { transform-origin: 500px 640px; animation: hug 2.3s ease-in-out infinite; }
+.blink { transform-origin: 100px 88.6px; animation: blink 4.6s ease-in-out infinite; }
+.hug { transform-origin: 100px 178px; animation: hug 2.3s ease-in-out infinite; }
 
 /* ---------- Sheets ---------- */
 
@@ -482,6 +482,73 @@ label.label { display: block; }
   animation: pop .35s cubic-bezier(.3, 1.5, .5, 1);
 }
 h2 { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--rose); }
+/* How to play: a little scene next to each step */
+.how-card { gap: 10px; padding-top: 20px; }
+.steps { list-style: none; padding: 0; width: 100%; display: grid; gap: 8px; text-align: left; }
+.steps li { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; background: #ffe9f0; border-radius: 20px; font-size: 16px; font-weight: 600; line-height: 1.3; }
+.steps b { color: var(--rose); font-weight: 800; }
+.how-art { position: relative; flex: none; width: 64px; height: 64px; display: grid; place-items: center; }
+.how-art svg { width: 100%; height: 100%; display: block; }
+.mini-face { position: absolute; inset: 0; display: grid; place-items: center; border: 3px solid; border-radius: 14px; }
+.mini-dice { position: relative; width: 46px; height: 46px; animation: tumble 3.6s cubic-bezier(.4, 0, .3, 1) infinite; }
+.mini-dice .mini-face { opacity: 0; animation: face-cycle 3.6s steps(1) infinite; }
+.mini-dice .mini-face:nth-child(2) { animation-delay: -2.4s; }
+.mini-dice .mini-face:nth-child(3) { animation-delay: -1.2s; }
+.mini-dice.still { animation: snooze 3s ease-in-out infinite; }
+.mini-dice.still .mini-face { opacity: 1; animation: none; }
+.mini-tag { position: absolute; left: -4px; top: -2px; z-index: 2; width: 24px; height: 24px; }
+.mini-tag .mini-face { border-width: 2px; border-radius: 7px; }
+.mini-chip { position: relative; width: 52px; height: 52px; perspective: 200px; transform-style: preserve-3d; animation: chip-flip 3.4s ease-in-out infinite; }
+.mini-side { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.mini-side.front { transform: rotateY(180deg); }
+[data-art="miss"] .mini-chip { animation-name: chip-miss; }
+.mini-star { position: absolute; width: 18px; height: 18px; opacity: 0; animation: twinkle 3.4s ease-out infinite; }
+.mini-star.s1 { right: -2px; top: 2px; }
+.mini-star.s2 { left: 0; bottom: 2px; animation-delay: .15s; }
+.mini-star.s3 { right: 6px; bottom: -2px; animation-delay: .3s; }
+.plus { position: absolute; right: -6px; top: -4px; font-size: 16px; font-weight: 800; color: #3f9e64; opacity: 0; animation: plus-one 3.4s ease-out infinite; }
+.mini-poop { position: absolute; right: -4px; bottom: -2px; width: 30px; height: 30px; animation: poop-drop 3s ease-in-out infinite; }
+.mini-poop .plop { animation: none; }
+.mini-winner { width: 56px; height: 56px; animation: cheer 1.8s ease-in-out infinite; }
+[data-art="win"] .mini-star { animation-duration: 1.8s; }
+.mini-coins { position: relative; width: 60px; height: 60px; }
+.mini-coins .coin { position: absolute; left: 12px; width: 36px; height: 36px; animation: coin-drop 3s cubic-bezier(.3, 1.4, .5, 1) infinite backwards; }
+.mini-coins .coin:nth-child(1) { top: 22px; }
+.mini-coins .coin:nth-child(2) { top: 13px; animation-delay: .25s; }
+.mini-coins .coin:nth-child(3) { top: 4px; animation-delay: .5s; }
+
+/* Opening: the card blooms out of a ring of petals, and the steps sprout one by one. Closing folds it all away. */
+.how-petals { position: fixed; z-index: 2; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.how-petals span { position: absolute; left: -22px; top: -66px; width: 44px; height: 88px; transform-origin: 22px 66px; opacity: 0; animation: petal-burst .9s cubic-bezier(.2, .7, .3, 1) calc(var(--i) * 18ms) both; }
+#how-sheet .card { animation: card-bloom .5s cubic-bezier(.3, 1.45, .5, 1) both; }
+#how-sheet .steps li { animation: sprout .45s cubic-bezier(.3, 1.4, .5, 1) calc(.18s + var(--n, 0) * 60ms) backwards; }
+.steps li:nth-child(2) { --n: 1; } .steps li:nth-child(3) { --n: 2; } .steps li:nth-child(4) { --n: 3; } .steps li:nth-child(5) { --n: 4; } .steps li:nth-child(6) { --n: 5; }
+.sheet.leaving { animation: fade-out .34s ease-in forwards; }
+.sheet.leaving .card, #how-sheet.leaving .card { animation: card-fold .3s cubic-bezier(.5, -.4, .8, .6) forwards; }
+.sheet.leaving .how-petals span { animation: none; opacity: 0; }
+
+@keyframes card-bloom { from { opacity: 0; scale: .3; rotate: -8deg; } }
+@keyframes card-fold { to { opacity: 0; scale: .4; rotate: 7deg; translate: 0 30px; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes petal-burst {
+  0% { opacity: 0; transform: rotate(var(--a)) translateY(0) scale(.3); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(calc(var(--a) + 40deg)) translateY(-62vmax) scale(1.1); }
+}
+@keyframes tumble { 0%, 30%, 33.3%, 63%, 66.6%, 96%, 100% { transform: none; } 8%, 41%, 74% { transform: translateY(-14px) rotate(-90deg) scale(.9); } 16%, 49%, 82% { transform: translateY(0) rotate(-180deg) scale(1.08, .92); } }
+@keyframes face-cycle { 0% { opacity: 1; } 33.3% { opacity: 0; } }
+@keyframes snooze { 50% { transform: rotate(-6deg) scale(.96); } }
+@keyframes chip-flip { 0%, 15% { transform: none; } 28%, 78% { transform: rotateY(180deg) scale(1.08); } 90%, 100% { transform: none; } }
+@keyframes chip-miss {
+  0%, 15% { transform: none; } 28% { transform: rotateY(180deg); } 36% { transform: rotateY(180deg) rotate(9deg); } 44% { transform: rotateY(180deg) rotate(-8deg); }
+  52%, 68% { transform: rotateY(180deg) rotate(0); } 82%, 100% { transform: none; }
+}
+@keyframes twinkle { 0%, 30% { opacity: 0; scale: .2; } 40% { opacity: 1; scale: 1.15; rotate: 40deg; } 62%, 100% { opacity: 0; scale: .6; rotate: 90deg; } }
+@keyframes plus-one { 0%, 30% { opacity: 0; translate: 0 6px; } 40%, 62% { opacity: 1; translate: 0 -4px; } 75%, 100% { opacity: 0; translate: 0 -14px; } }
+@keyframes poop-drop { 0%, 20% { opacity: 0; transform: translateY(-26px); } 35% { opacity: 1; transform: translateY(0) scale(1.25, .75); } 45% { transform: scale(.92, 1.1); } 55%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes cheer { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-8px) rotate(4deg) scale(1.06); } }
+@keyframes coin-drop { 0% { opacity: 0; transform: translateY(-30px); } 12% { opacity: 1; transform: none; } 80% { opacity: 1; } 95%, 100% { opacity: 0; } }
+
 ol { padding-left: 1.4em; text-align: left; font-size: 18px; font-weight: 600; line-height: 1.32; display: grid; gap: 8px; }
 ol li::marker { color: var(--rose); font-weight: 800; }
 #winner-art { display: flex; justify-content: center; gap: 4px; }
@@ -501,7 +568,7 @@ ol li::marker { color: var(--rose); font-weight: 800; }
 @keyframes star-out { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.2) rotate(90deg); } }
 @keyframes gust { from { transform: translate(0, 0) rotate(var(--r)); } to { transform: translate(calc(100vw + 90px), 14vh) rotate(calc(var(--r) + 300deg)); } }
 @keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(.1); } }
-@keyframes hug { 50% { transform: scale(.965, 1.02); } }
+@keyframes hug { 50% { transform: rotate(-4deg) scale(1.05); } }
 @keyframes pop { from { scale: 0; opacity: 0; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes bump { 40% { transform: scale(1.5); } }
@@ -522,5 +589,7 @@ ol li::marker { color: var(--rose); font-weight: 800; }
 
 @media (prefers-reduced-motion: reduce) {
   #hero, .blink, .hug, #dice.ready, #winner-art svg, #board.picking .slot:not(.up) .back { animation: none; }
-  #petals, .bloom { display: none; }
+  #petals, .bloom, .how-petals { display: none; }
+  .how-art *, #how-sheet .card, #how-sheet .steps li { animation: none !important; }
+  .mini-dice .mini-face:first-child, .mini-coins .coin { opacity: 1; }
 }

@@ -118,10 +118,6 @@
   const drawn = (parts, scale = 100 / 1024) => `<g transform="scale(${scale})">${parts.join('')}</g>`;
 
   function buddy(p, seed = 1) {
-    if (p.shape === 'tulip') {
-      const t = Drawings.tulip;
-      return svg(100, `<g transform="translate(-15 -5) scale(.131)">${t['tulip-cup']}${t.face}</g>`);
-    }
     return svg(100, wash(50, 50, 48, p, seed, p.shape) +
       `<path d="${blob(50, 50, 27, seed + 5, "circle", 0.06)}" fill="#fff7dc"/>` +
       face(p.face, 50, 50, 27));
@@ -153,13 +149,42 @@
   // The dice's black side: a sleepy swirl with a bow, dropped so it lands with a squash.
   const poop = () => svg(100, `<g class="plop">${drawn(Object.values(Drawings.poop))}</g>`);
 
-  // The mascot: a tulip hugging a dice. The parts are named so it can blink and squeeze.
+  // The mascot: a pink flower whose yellow ring is set with the five chip colors, with a sprout curl on one petal.
+  // The eyes blink and the leaves wave a little (see .blink and .hug in style.css).
   function hero() {
-    const t = Drawings.tulip;
-    const cheeks = t.face.indexOf('<ellipse fill="#F589B1"'); // the eyes come first, and only they blink
-    const face = `${t.face.slice(0, cheeks).replace('<g>', '<g><g class="blink">')}</g>${t.face.slice(cheeks)}`;
-    return svg(100, sparkle(13, 22, 0.42, '#f6c544', 15) + sparkle(89, 27, 0.34, '#f6c544', -10) + sparkle(84, 82, 0.26, '#f6c544', 30) +
-      drawn([t['stem-and-feet'], t['tulip-cup'], face, t['pastel-die'], `<g class="hug">${t['hugging-leaves']}</g>`]));
+    const pal = { edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' };
+    const cx = 100, cy = 92, s = 34, e = 0.32 * s, ey = cy - 0.1 * s;
+    const petals = `<path d="${blob(cx, cy, 82, 21, 'flower', 0.075)}" fill="${pal.edge}"/>` +
+      `<path d="${blob(cx + 1.5, cy - 1, 73, 22, 'flower', 0.075)}" fill="${pal.fill}"/>` +
+      `<path d="${blob(cx, cy, 58, 23, 'flower', 0.05)}" fill="${pal.light}" opacity=".55"/>` +
+      `<path d="${blob(cx, cy, 47, 24, 'circle', 0.05)}" fill="#fff3f7" opacity=".6"/>`;
+    const freckles = [0, 1, 2, 3, 4].map((k) => {
+      const a = -Math.PI / 2 + (k * Math.PI * 2) / 5;
+      const x = (cx + Math.cos(a) * 58).toFixed(1), y = (cy + Math.sin(a) * 58).toFixed(1);
+      return `<ellipse cx="${x}" cy="${y}" rx="5" ry="3.6" fill="${pal.edge}" transform="rotate(${Math.round((a * 180) / Math.PI + 90)} ${x} ${y})"/>`;
+    }).join('');
+    const sprout = `<path d="M150 40C151 31 155 24 162 21C168 19 172 23 170 27C168 30 164 29 164 26" fill="none" stroke="#86b892" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M152 32C144 26 142 17 146 10C154 14 158 24 152 32Z" fill="#a9d4b0"/>`;
+    const chips = ['#5fb981', '#5aa5e0', '#ff7fa6', '#9574e0', '#ffffff']; // green, blue, pink, purple and a pearl
+    const ring = `<path d="${blob(cx, cy + 2, 40, 31, 'circle', 0.06)}" fill="#f8cd63"/>` +
+      `<path d="${blob(cx + 1, cy + 2, 30, 32, 'circle', 0.05)}" fill="#fff4d6"/>` +
+      Array.from({ length: 10 }, (_, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5 + Math.PI / 10;
+        return `<circle cx="${(cx + 0.5 + Math.cos(a) * 34.8).toFixed(1)}" cy="${(cy + 2 + Math.sin(a) * 34.8).toFixed(1)}" r="3.8" fill="${chips[i % 5]}" stroke="#fffaf0" stroke-width="1.3"/>`;
+      }).join('');
+    const eye = (x) => `<ellipse cx="${x}" cy="${ey}" rx="${0.105 * s}" ry="${0.14 * s}" fill="${INK}"/>` +
+      `<circle cx="${x + 0.02 * s}" cy="${ey - 0.075 * s}" r="${0.045 * s}" fill="#fff"/>` +
+      `<circle cx="${x - 0.035 * s}" cy="${ey + 0.06 * s}" r="${0.018 * s}" fill="#fff"/>`;
+    const cheek = (x) => `<ellipse cx="${x}" cy="${cy + 0.15 * s}" rx="${0.16 * s}" ry="${0.105 * s}" fill="#ff7f9e" opacity=".75"/>`;
+    const my = cy + 0.13 * s;
+    const mouth = `<path d="M${cx - 4.6} ${my}Q${cx} ${my + 1} ${cx + 4.6} ${my}Q${cx + 4} ${my + 7.5} ${cx} ${my + 7.5}Q${cx - 4} ${my + 7.5} ${cx - 4.6} ${my}Z" fill="#e8627f" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>`;
+    const leaf = (x, y, rot) => `<ellipse cx="${x}" cy="${y}" rx="17" ry="9.5" fill="#bcdcc0" transform="rotate(${rot} ${x} ${y})"/>`;
+    return svg(200,
+      `<path d="M101 150C97 168 104 178 100 196" fill="none" stroke="#93bd9c" stroke-width="10" stroke-linecap="round"/>` +
+      `<g class="hug">${leaf(79, 180, 18)}${leaf(122, 180, -18)}</g>` +
+      petals + freckles + sprout + ring + cheek(cx - e - 0.2 * s) + cheek(cx + e + 0.2 * s) +
+      `<g class="blink">${eye(cx - e)}${eye(cx + e)}</g>` + mouth +
+      sparkle(24, 166, 0.9, '#f6c544', 15) + sparkle(172, 170, 0.75, '#f6c544', -10) + sparkle(44, 186, 0.55, '#f6c544', 30));
   }
 
   // One petal of the curtain that closes and blooms open between the menu and a game. Its tip sits at the bottom.

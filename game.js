@@ -7,7 +7,7 @@ const COLORS = [
 ];
 const BLACK = { id: 'black', name: 'black', edge: '#231c20', fill: '#3a3136', light: '#4b4046' };
 const BUDDIES = [
-  { shape: 'tulip' },
+  { shape: 'flower', face: 'smile',  edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' },
   { shape: 'star',   face: 'joy',    edge: '#f2bd45', fill: '#ffe08a', light: '#fff0bd' },
   { shape: 'cloud',  face: 'wink',   edge: '#7db8e6', fill: '#bfe0f8', light: '#e0f0fc' },
   { shape: 'clover', face: 'ooh',    edge: '#79c495', fill: '#b7e6c5', light: '#dbf3e2' },
@@ -1003,6 +1003,41 @@ function leaveLobby() {
   openMenu();
 }
 
+/* ---------- How to play ---------- */
+
+// Little looping scenes, drawn from the same pieces as the game.
+function howArt(kind) {
+  const [pink, yellow, green, , purple] = COLORS;
+  const die = (f) => `<span class="mini-face" style="background:${f.fill};border-color:${f.edge}">${Art.svg(100, Art.face(f === BLACK ? 'sleep' : f.face, 50, 50, 56, f === BLACK ? '#fff4f7' : Art.INK))}</span>`;
+  const chip = (c, seed) => `<span class="mini-chip"><span class="mini-side back">${Art.chipBack(seed)}</span><span class="mini-side front">${Art.chipFront(c, seed + 1)}</span></span>`;
+  const star = (cls) => `<span class="mini-star ${cls}">${Art.svg(24, Art.sparkle(12, 12, 1))}</span>`;
+  switch (kind) {
+    case 'roll': return `<span class="mini-dice">${die(pink)}${die(green)}${die(yellow)}</span>`;
+    case 'match': return `<span class="mini-tag">${die(green)}</span>${chip(green, 70)}${star('s1')}${star('s2')}<b class="plus">+1</b>`;
+    case 'miss': return `<span class="mini-tag">${die(green)}</span>${chip(purple, 80)}`;
+    case 'black': return `<span class="mini-dice still">${die(BLACK)}</span><span class="mini-poop">${Art.poop()}</span>`;
+    case 'win': return `<span class="mini-winner">${Art.buddy(BUDDIES[0], 50)}</span>${star('s1')}${star('s2')}${star('s3')}`;
+    default: return `<span class="mini-coins">${Art.coin()}${Art.coin()}${Art.coin()}</span>`;
+  }
+}
+
+// Sheets bloom open, and fold away again before they disappear.
+function openSheet(sheet) {
+  sheet.classList.remove('leaving');
+  sheet.hidden = false;
+}
+
+function closeSheet(sheet) {
+  if (sheet.hidden || sheet.classList.contains('leaving')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { sheet.hidden = true; return; }
+  sheet.classList.add('leaving');
+  setTimeout(() => {
+    if (!sheet.classList.contains('leaving')) return; // opened again meanwhile
+    sheet.classList.remove('leaving');
+    sheet.hidden = true;
+  }, 340);
+}
+
 /* ---------- Wiring ---------- */
 
 function init() {
@@ -1051,8 +1086,12 @@ function init() {
   $('#share-room').addEventListener('click', shareRoom);
   $('#start-room').addEventListener('click', startRoomGame);
   $('#leave-room').addEventListener('click', leaveLobby);
-  $('#how').addEventListener('click', () => { $('#how-sheet').hidden = false; });
-  $('[data-close]').addEventListener('click', () => { $('#how-sheet').hidden = true; });
+  document.querySelectorAll('.how-art').forEach((el) => { el.innerHTML = howArt(el.dataset.art); });
+  $('#how-sheet').insertAdjacentHTML('afterbegin', `<div class="how-petals" aria-hidden="true">${Array.from({ length: 10 }, (_, i) =>
+    `<span style="--a:${i * 36 + 8}deg;--i:${i}">${Art.curtainPetal(i % 2 ? { edge: '#ee7ba1', fill: '#fba6c0', light: '#ffc6d8' } : { edge: '#f58fb0', fill: '#ffc0d3', light: '#ffdce7' })}</span>`).join('')}</div>`);
+  $('#how').addEventListener('click', () => openSheet($('#how-sheet')));
+  $('[data-close]').addEventListener('click', () => closeSheet($('#how-sheet')));
+  $('#how-sheet').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(e.currentTarget); });
   $('#home').addEventListener('click', openMenu);
   $('#dice').addEventListener('click', roll);
   $('#chips').addEventListener('click', (e) => {
