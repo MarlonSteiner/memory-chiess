@@ -27,6 +27,7 @@ const DICE_FACES = [...COLORS, BLACK];
 const SAVE_KEY = 'memory-chiess:save';
 const NAMES_KEY = 'memory-chiess:names';
 const ROOM_KEY = 'memory-chiess:room';
+const DEVICE_KEY = 'memory-chiess:device';
 const START_BALANCE = 100000;
 const ADS_FOR_REFILL = 3;
 const MAX_PLAYERS = 4;
@@ -81,6 +82,7 @@ function renderNames() {
 
 function openMenu() {
   session++;
+  stopAd();
   phase = 'idle';
   leaveRoom();
   $('#end-sheet').hidden = true;
@@ -100,8 +102,8 @@ function renderAccountBar() {
   const bar = $('#account-bar');
   if (Account.signedIn) {
     const broke = !enoughMoney();
-    bar.innerHTML = `<button class="chip who" aria-label="Your account">${Art.buddy(BUDDIES[0])}<span>${safe(Account.name)}</span></button>` +
-      `<button class="chip purse${broke ? ' broke' : ''}" aria-label="${broke ? 'Get more coins' : 'Your coins'}">${money(Account.balance)}${broke ? '<i>+</i>' : ''}</button>`;
+    bar.innerHTML = `<button class="chip who" aria-label="Your account, ${safe(Account.name)}">${Art.buddy(BUDDIES[0])}<span>${safe(Account.name)}</span></button>` +
+      `<button class="chip purse${broke ? ' broke' : ''}" aria-label="Your coins, ${Account.balance}${broke ? '. Get more' : ''}">${money(Account.balance)}${broke ? '<i>+</i>' : ''}</button>`;
     const [who, purse] = bar.children;
     who.onclick = openMe;
     purse.onclick = broke ? () => openPurse() : openMe;
@@ -144,38 +146,54 @@ function renderProviders(box, list, words) {
 
 const accountMessage = (text) => { $(Account.signedIn ? '#me-error' : '#account-error').textContent = text; };
 
+// A slow sign-in may finish after the player went back and started something else. Then it only signs them in.
+function arrive(from, go) {
+  if (from === session || !$('#account').hidden) go();
+  else renderAccountBar();
+}
+
+function signInFailed(from, wasIn, e) {
+  if (from !== session) return;
+  if (wasIn && !Account.signedIn) withAccount(openMenu); // the phone's old sign-in ran out meanwhile
+  accountMessage(e.message);
+}
+
 async function continueWith(provider) {
+  const from = session;
+  const wasIn = Account.signedIn;
   const buttons = document.querySelectorAll('.provider');
   buttons.forEach((b) => { b.disabled = true; });
   accountMessage('One moment…');
   try {
     const got = await SignIn.start(provider, Account.signedIn ? { me: true } : then);
+    if (got) await useProof(got, from);
     accountMessage('');
-    if (got) await useProof(got);
   } catch (e) {
-    accountMessage(e.message);
+    signInFailed(from, wasIn, e);
   }
   buttons.forEach((b) => { b.disabled = false; });
 }
 
-async function useProof(got) {
+async function useProof(got, from) {
   const connecting = Account.signedIn;
   const { needsName } = await Account.enterWith(got);
-  if (connecting) return openMe();
-  if (!needsName) return afterAccount();
+  if (connecting) return arrive(from, openMe);
+  if (!needsName) return arrive(from, afterAccount);
+  if (from !== session) return;
   proof = got;
   $('#name-error').textContent = '';
   show('pick-name');
 }
 
 async function saveName() {
+  const from = session;
   const button = $('#save-name');
   button.disabled = true;
   $('#name-error').textContent = 'One moment…';
   try {
     await Account.enterWith(proof, $('#new-name').value.trim());
     proof = null;
-    afterAccount();
+    arrive(from, afterAccount);
   } catch (e) {
     $('#name-error').textContent = e.message;
   }
@@ -189,18 +207,21 @@ async function finishSignIn({ then: to = {}, proof: got, error }) {
   else withAccount(to.online ? online : openMenu, to.online ? to.room : null);
   if (error) accountMessage(error);
   if (!got) return;
+  const from = session;
+  const wasIn = Account.signedIn;
   accountMessage('One moment…');
-  try { await useProof(got); } catch (e) { accountMessage(e.message); }
+  try { await useProof(got, from); } catch (e) { signInFailed(from, wasIn, e); }
 }
 
 async function enterAccount(action) {
+  const from = session;
   const buttons = [$('#sign-in'), $('#sign-up')];
   buttons.forEach((b) => { b.disabled = true; });
   $('#account-error').textContent = 'One moment…';
   try {
     await Account.enter(action, $('#username').value.trim(), $('#password').value);
     $('#password').value = '';
-    afterAccount();
+    arrive(from, afterAccount);
   } catch (e) {
     $('#account-error').textContent = e.message;
   }
@@ -245,13 +266,27 @@ async function deleteAccount() {
 
 // An empty purse fills up again after three ads. Ads only exist in the app, so the website points there.
 let ads = null; // { available, privacy }
+let adBusy = false; // an ad is loading or playing
 async function openPurse() {
+  session++;
+  leaveRoom();
+  $('#end-sheet').hidden = true;
   renderPurse();
   show('purse');
-  if (Config.native) {
-    ads = await Native.call('prepareAds').catch(() => ({ available: false }));
-    renderPurse();
-  }
+  if (!Config.native) return;
+  const from = session;
+  const [got] = await Promise.all([
+    Native.call('prepareAds').catch(() => ({ available: false })),
+    Account.reportAd().catch(() => {}), // one that didn't get through last time
+  ]);
+  if (from !== session) return;
+  ads = got;
+  renderPurse();
+}
+
+// Leaving the purse calls off an ad that hasn't started, so none ever opens over a game.
+function stopAd() {
+  if (Config.native && !$('#purse').hidden) Native.call('cancelAd').catch(() => {});
 }
 
 function renderPurse(status = '') {
@@ -265,26 +300,32 @@ function renderPurse(status = '') {
       : `Refills are in the iPhone and iPad app. ${Config.appStore ? 'Sign in there with the same account.' : 'It will be on the App Store soon.'}`;
   const button = $('#watch-ad');
   button.hidden = !full && !Config.native;
-  button.disabled = !full && !ads?.available;
-  button.textContent = full ? 'Play online' : `Watch ad ${seen + 1} of ${ADS_FOR_REFILL}`;
+  button.disabled = !full && (adBusy || !(ads?.available || Account.adWaiting));
+  button.textContent = full ? 'Play online' : Account.adWaiting && !adBusy ? 'Get your coin' : `Watch ad ${seen + 1} of ${ADS_FOR_REFILL}`;
   $('#get-app').hidden = full || Config.native || !Config.appStore;
   $('#get-app').href = Config.appStore;
-  $('#purse-status').textContent = status || (!full && Config.native && ads && !ads.available ? 'No ads right now. Try again later.' : '');
+  $('#purse-status').textContent = status || (adBusy ? 'Getting an ad…' : !full && Config.native && ads && !ads.available ? 'No ads right now. Try again later.' : '');
   $('#ad-privacy').hidden = !ads?.privacy;
 }
 
 async function watchAd() {
-  if (enoughMoney()) return openOnline();
-  $('#watch-ad').disabled = true;
-  $('#purse-status').textContent = 'Getting an ad…';
+  if (enoughMoney()) return store.get(ROOM_KEY) ? rejoinRoom() : openOnline();
+  if (adBusy) return;
+  adBusy = true;
   let status = '';
   try {
-    const { rewarded } = await Native.call('showAd').catch(() => { throw new Error('No ad came through. Try again in a moment.'); });
-    if (rewarded) await Account.watchedAd();
-    else status = 'Watch it to the end to get your coins.';
+    if (!Account.adWaiting) {
+      renderPurse();
+      const { rewarded, cancelled } = await Native.call('showAd').catch(() => { throw new Error('No ad came through. Try again in a moment.'); });
+      if (rewarded) Account.watchedAd();
+      else if (!cancelled) status = 'Watch it to the end to get your coins.';
+    }
+    $('#watch-ad').disabled = true;
+    await Account.reportAd();
   } catch (e) {
     status = e.message;
   }
+  adBusy = false;
   renderPurse(status);
 }
 
@@ -598,6 +639,13 @@ function finish() {
     const c = COLORS[i % COLORS.length];
     return `<span style="left:${(i * 37) % 100}%;animation-delay:${(i * 0.23) % 3}s;animation-duration:${3.4 + (i % 5) * 0.5}s">${Art.svg(100, Art.wash(50, 50, 46, c, 400 + i, 'flower'))}</span>`;
   }).join('');
+  $('#refill').hidden = true;
+  $('#waiting-host').textContent = 'The host can start a new game.';
+  if (online && game.bet && online.counted !== game.id) {
+    // Until everyone has reported their real balance, the losers count as poorer by the bet.
+    online.counted = game.id;
+    for (const p of online.lobby) if (!winners.some((w) => w.id === p.id)) p.balance = Math.max(0, p.balance - game.bet);
+  }
   settleBet(winners);
   const canRestart = !online || online.host === online.me;
   $('#again').hidden = !canRestart;
@@ -611,10 +659,14 @@ async function settleBet(winners) {
   if (line.hidden) return;
   line.textContent = 'Counting the bets…';
   const { id, bet, players } = game;
+  const report = () => Account.settle(id, bet, players.map((p) => p.id), winners.map((p) => p.id));
   try {
     await Account.stake(id, bet).catch(() => {}); // in case the first try never got through
-    const { delta } = await Account.settle(id, bet, players.map((p) => p.id), winners.map((p) => p.id));
+    const { delta } = await report().catch(async () => { await wait(1500); return report(); });
+    await Account.refresh().catch(() => {});
+    if (online?.counted === id) tellBalance();
     if (game.id !== id) return;
+    $('#refill').hidden = enoughMoney();
     line.innerHTML = delta > 0 ? `You won ${money(delta)}` : delta < 0 ? `You lost ${money(-delta)}` : 'Nobody lost any coins';
   } catch (e) {
     if (game.id === id) line.textContent = e.message;
@@ -630,11 +682,29 @@ function makeCode() {
 
 const cleanCode = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 const enoughMoney = () => Account.balance >= MIN_BET;
-const seat = () => ({ id: Account.id, name: Account.name, balance: Account.balance });
+// A random number per phone tells "back again" from "the same account on a second phone".
+const device = store.get(DEVICE_KEY) || crypto.randomUUID();
+store.set(DEVICE_KEY, device);
+const seat = () => ({ id: Account.id, name: Account.name, balance: Account.balance, device });
+const canPay = (p) => p.balance >= MIN_BET;
 
 function roomMessage(a = null, g = game) {
   const { seq, status, host, lobby, bet } = online;
   return { seq, status, host, lobby, bet, game: g, act: a };
+}
+
+// The room only knows the balances players came in with, so everyone says when theirs has changed.
+function tellBalance() {
+  const mine = online.lobby.find((p) => p.id === online.me);
+  if (!mine || !Account.signedIn) return;
+  if (online.host !== online.me) return online.room?.ask({ t: 'join', ...seat() });
+  if (mine.balance === Account.balance) return;
+  mine.balance = Account.balance;
+  online.bet = Math.min(online.bet, maxBet());
+  if (online.status !== 'lobby') return; // goes out with the next round
+  online.seq++;
+  online.room.state(roomMessage());
+  renderLobby();
 }
 
 function openOnline(code = '', error = '') {
@@ -666,9 +736,11 @@ function forgetRoom() {
   leaveRoom();
 }
 
-function failJoin(message) {
+function failJoin(message, { keep = false } = {}) {
+  session++; // a move that is still playing stops here
   const code = online?.code || '';
-  forgetRoom();
+  if (keep) leaveRoom();
+  else forgetRoom();
   openOnline(code, message);
 }
 
@@ -722,8 +794,17 @@ async function joinRoom(code = cleanCode($('#join-code').value)) {
       if (online?.status === 'joining') failJoin("We couldn't find that room. Check the code.");
     }, 9000);
   } catch {
-    failJoin("Couldn't connect. Check your internet and try again.");
+    failJoin("Couldn't connect. Check your internet and try again.", { keep: true });
   }
+}
+
+function rejoinRoom() {
+  const room = store.get(ROOM_KEY);
+  if (!room) return;
+  withAccount(() => {
+    openOnline(room.code, 'Looking for the room…');
+    joinRoom(room.code);
+  }, room.code);
 }
 
 function askToJoin() {
@@ -735,12 +816,20 @@ function askToJoin() {
 }
 
 function onRoomAsk(msg) {
-  if (online.host !== online.me || online.status !== 'lobby') return;
-  const known = online.lobby.some((p) => p.id === msg.id);
-  if (msg.t === 'leave') {
+  if (online.host !== online.me) return;
+  const inLobby = online.status === 'lobby';
+  const known = online.lobby.find((p) => p.id === msg.id);
+  if (msg.t === 'join' && known) {
+    const balance = Number(msg.balance) || 0;
+    if (balance === known.balance) return;
+    known.balance = balance;
+    online.bet = Math.min(online.bet, maxBet());
+    if (!inLobby) return; // goes out with the next round
+  } else if (msg.t === 'leave' && known) {
     online.lobby = online.lobby.filter((p) => p.id !== msg.id);
-  } else if (msg.t === 'join' && !known && online.lobby.length < MAX_PLAYERS) {
-    online.lobby.push({ id: msg.id, name: String(msg.name).slice(0, 10), balance: Number(msg.balance) || 0 });
+    if (!inLobby) return;
+  } else if (msg.t === 'join' && inLobby && online.lobby.length < MAX_PLAYERS) {
+    online.lobby.push({ id: msg.id, name: String(msg.name).slice(0, 10), balance: Number(msg.balance) || 0, device: msg.device });
     online.bet = Math.min(online.bet, maxBet());
   } else {
     return;
@@ -757,23 +846,43 @@ function onRoomState(msg) {
   Object.assign(online, { seq: msg.seq, status: msg.status, host: msg.host, lobby: msg.lobby, bet: msg.bet });
   clearTimeout(online.joinTimeout);
 
-  if (msg.status === 'closed') return failJoin('The host closed the room.');
+  if (msg.status === 'closed') {
+    const mine = online;
+    const me = session;
+    // The last chip may still be flying here while the host has seen the result and left.
+    chain.then(() => {
+      if (online !== mine || me !== session) return;
+      if ($('#end-sheet').hidden) return failJoin('The host closed the room.');
+      forgetRoom(); // the result stays up
+      $('#waiting-host').textContent = 'The host left the room.';
+    });
+    return;
+  }
 
-  const member = msg.lobby.some((p) => p.id === online.me);
+  const member = msg.lobby.find((p) => p.id === online.me);
+  if (member && firstLook && msg.status === 'lobby' && member.device && member.device !== device) {
+    return failJoin('This account is already in that room. Another player needs their own account.');
+  }
+  const current = member?.balance === Account.balance;
   if (member) {
-    clearInterval(online.joining);
-    online.joining = null;
+    if (current || msg.status !== 'lobby') {
+      clearInterval(online.joining);
+      online.joining = null;
+    }
     store.set(ROOM_KEY, { code: online.code });
   }
 
   if (msg.status === 'lobby') {
-    if (member) renderLobby();
-    else if (msg.lobby.length >= MAX_PLAYERS) failJoin('That room is full.');
+    if (member) {
+      renderLobby();
+      if (!current && msg.host === online.me) tellBalance();
+      else if (!current) askToJoin(); // with the new balance
+    } else if (msg.lobby.length >= MAX_PLAYERS) failJoin('That room is full.');
     else { renderWaitingToJoin(); askToJoin(); }
     return;
   }
 
-  if (!member) return failJoin('That game has already started.');
+  if (!member) return failJoin(game && !enoughMoney() ? 'They started without you. Get more coins for the next room.' : 'That game has already started.');
 
   // The next action in line can be animated; after any gap, just redraw from the latest state.
   if (next && !firstLook && msg.act && game) {
@@ -788,9 +897,11 @@ function renderWaitingToJoin() {
   $('#online-error').textContent = 'Joining…';
 }
 
-// Nobody can be asked to bet more than the poorest player in the room has.
+// Nobody can be asked to bet more than the poorest player in the round has. Without coins you sit it out.
 function maxBet() {
-  const poorest = Math.min(...online.lobby.map((p) => p.balance));
+  const payers = online.lobby.filter(canPay);
+  if (!payers.length) return MIN_BET;
+  const poorest = Math.min(...payers.map((p) => p.balance));
   return Math.max(MIN_BET, Math.floor(poorest / BET_STEP) * BET_STEP);
 }
 
@@ -798,12 +909,19 @@ function changeBet(by) {
   const bet = online.bet + by;
   if (online.host !== online.me || bet < MIN_BET || bet > maxBet()) return;
   online.bet = bet;
-  online.seq++;
-  online.room.state(roomMessage());
   renderLobby();
+  // Quick taps go out as one message; the relay stops delivering when it gets too many.
+  const mine = online;
+  clearTimeout(mine.betTimer);
+  mine.betTimer = setTimeout(() => {
+    if (online !== mine || mine.status !== 'lobby') return;
+    mine.seq++;
+    mine.room.state(roomMessage());
+  }, 250);
 }
 
 function renderLobby() {
+  $('#end-sheet').hidden = true;
   $('#room-code').textContent = online.code;
   const isHost = online.host === online.me;
   $('#lobby-list').innerHTML = '';
@@ -811,6 +929,7 @@ function renderLobby() {
     const li = document.createElement('li');
     li.innerHTML = `${Art.buddy(BUDDIES[i], 50 + i)}<span></span>`;
     li.querySelector('span').textContent = p.id === online.me ? `${p.name} (you)` : p.name;
+    if (!canPay(p)) li.insertAdjacentHTML('beforeend', '<small>no coins</small>');
     $('#lobby-list').append(li);
   });
   $('#bet-amount').innerHTML = money(online.bet);
@@ -818,15 +937,32 @@ function renderLobby() {
   $('#bet-down').disabled = online.bet <= MIN_BET;
   $('#bet-up').disabled = online.bet >= maxBet();
   $('#start-room').hidden = !isHost;
-  $('#start-room').disabled = online.lobby.length < 2;
-  $('#start-room').textContent = online.lobby.length < 2 ? 'Waiting for a friend…' : 'Start game';
+  // Whoever is out of coins doesn't hold up the others: with two who can pay, the round starts without them.
+  const payers = online.lobby.filter(canPay);
+  const hostPays = payers.some((p) => p.id === online.host);
+  const broke = online.lobby.find((p) => !canPay(p));
+  $('#start-room').disabled = payers.length < 2 || !hostPays;
+  $('#start-room').textContent = online.lobby.length < 2 ? 'Waiting for a friend…'
+    : !hostPays ? 'You need coins' : payers.length < 2 ? `${broke.name} needs coins` : 'Start game';
+  $('#lobby-refill').hidden = enoughMoney();
   const host = online.lobby.find((p) => p.id === online.host);
   $('#lobby-wait').hidden = isHost;
   $('#lobby-wait').textContent = `Waiting for ${host?.name || 'the host'} to start…`;
   show('lobby');
 }
 
+// Straight into the next round if everyone is still there and can pay the same bet. Otherwise back to the lobby first.
+function playAgainOnline() {
+  if (online.lobby.length > 1 && online.lobby.every((p) => p.balance >= online.bet)) return startRoomGame();
+  online.status = 'lobby';
+  online.bet = Math.min(online.bet, maxBet());
+  online.seq++;
+  online.room.state(roomMessage(null, null));
+  renderLobby();
+}
+
 function startRoomGame() {
+  online.lobby = online.lobby.filter(canPay);
   const players = online.lobby.map((p, i) => ({ id: p.id, name: p.name, buddy: i, score: 0 }));
   game = { id: makeCode().toLowerCase() + Date.now().toString(36), bet: online.bet, players, chips: dealChips(), turn: 0, pending: null, again: false };
   online.status = 'play';
@@ -888,14 +1024,7 @@ function init() {
     game = store.get(SAVE_KEY);
     if (game) startBoard();
   });
-  $('#rejoin').addEventListener('click', () => {
-    const room = store.get(ROOM_KEY);
-    if (!room) return;
-    withAccount(() => {
-      openOnline(room.code, 'Looking for the room…');
-      joinRoom(room.code);
-    }, room.code);
-  });
+  $('#rejoin').addEventListener('click', rejoinRoom);
   $('#play-online').addEventListener('click', () => openOnline());
   $('#account-form').addEventListener('submit', (e) => { e.preventDefault(); enterAccount('login'); });
   $('#sign-up').addEventListener('click', () => enterAccount('register'));
@@ -905,6 +1034,8 @@ function init() {
   $('#name-back').addEventListener('click', openMenu);
   $('#watch-ad').addEventListener('click', watchAd);
   $('#purse-back').addEventListener('click', openMenu);
+  $('#refill').addEventListener('click', openPurse);
+  $('#lobby-refill').addEventListener('click', openPurse);
   $('#ad-privacy').addEventListener('click', () => Native.call('showAdPrivacy').catch(() => {}));
   renderProviders($('#account .providers'), SignIn.providers, 'Continue with');
   document.querySelectorAll('[data-money]').forEach((el) => { el.innerHTML = money(+el.dataset.money); });
@@ -929,12 +1060,12 @@ function init() {
     if (el && !el.classList.contains('up')) pick(el);
   });
   $('#again').addEventListener('click', () => {
-    if (online) startRoomGame();
+    if (online) playAgainOnline();
     else { playerCount = game.players.length; newGame(); }
   });
   $('#to-menu').addEventListener('click', () => {
-    if (online) store.del(ROOM_KEY);
-    openMenu();
+    if (online) leaveLobby();
+    else openMenu();
   });
 
   openMenu();

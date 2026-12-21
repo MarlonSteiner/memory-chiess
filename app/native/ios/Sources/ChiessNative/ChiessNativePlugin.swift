@@ -15,6 +15,7 @@ public class ChiessNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "signInWithGoogle", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "prepareAds", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showAd", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelAd", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showAdPrivacy", returnType: CAPPluginReturnPromise)
     ]
 
@@ -24,6 +25,7 @@ public class ChiessNativePlugin: CAPPlugin, CAPBridgedPlugin {
     private var ad: RewardedAd?
     private var adCall: CAPPluginCall?
     private var earned = false
+    private var wanted = false // the player is on the empty-purse screen
 
     private var screen: UIViewController? { bridge?.viewController }
 }
@@ -159,18 +161,25 @@ extension ChiessNativePlugin: FullScreenContentDelegate {
     @objc func prepareAds(_ call: CAPPluginCall) {
         guard slot != nil else { return call.resolve(["available": false, "privacy": false]) }
         DispatchQueue.main.async {
+            self.wanted = true
             let consent = ConsentInformation.shared
+            let done = {
+                if consent.canRequestAds && !self.adsStarted {
+                    self.adsStarted = true
+                    MobileAds.shared.requestConfiguration.maxAdContentRating = .general
+                    MobileAds.shared.start(completionHandler: nil)
+                }
+                call.resolve([
+                    "available": consent.canRequestAds,
+                    "privacy": consent.privacyOptionsRequirementStatus == .required
+                ])
+            }
             consent.requestConsentInfoUpdate(with: RequestParameters()) { _ in
-                ConsentForm.loadAndPresentIfRequired(from: self.screen) { _ in
-                    if consent.canRequestAds && !self.adsStarted {
-                        self.adsStarted = true
-                        MobileAds.shared.requestConfiguration.maxAdContentRating = .general
-                        MobileAds.shared.start(completionHandler: nil)
-                    }
-                    call.resolve([
-                        "available": consent.canRequestAds,
-                        "privacy": consent.privacyOptionsRequirementStatus == .required
-                    ])
+                guard consent.consentStatus == .required, consent.formStatus == .available else { return done() }
+                ConsentForm.load { form, _ in
+                    // The form can take a while. By then the player may be in a game.
+                    guard let form, let screen = self.screen, self.wanted else { return done() }
+                    form.present(from: screen) { _ in done() }
                 }
             }
         }
@@ -180,18 +189,35 @@ extension ChiessNativePlugin: FullScreenContentDelegate {
     @objc func showAd(_ call: CAPPluginCall) {
         guard let slot, adsStarted else { return call.reject("Ads aren't ready") }
         DispatchQueue.main.async {
+            guard self.adCall == nil else { return call.reject("One ad at a time") }
+            self.adCall = call
+            self.earned = false
             let request = Request()
             let extras = Extras()
             extras.additionalParameters = ["npa": "1"] // never ads based on what the player does elsewhere
             request.register(extras)
             RewardedAd.load(with: slot, request: request) { ad, error in
-                guard let ad, let screen = self.screen else { return call.reject(error?.localizedDescription ?? "No ad") }
+                guard self.adCall === call else { return } // called off while it was loading
+                guard let ad, let screen = self.screen else {
+                    self.adCall = nil
+                    return call.reject(error?.localizedDescription ?? "No ad")
+                }
                 self.ad = ad
-                self.adCall = call
-                self.earned = false
                 ad.fullScreenContentDelegate = self
                 ad.present(from: screen) { self.earned = true }
             }
+        }
+    }
+
+    /// The player left the empty-purse screen. An ad that is still loading won't open; one that is playing goes on.
+    @objc func cancelAd(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.wanted = false
+            if self.ad == nil {
+                self.adCall?.resolve(["rewarded": false, "cancelled": true])
+                self.adCall = nil
+            }
+            call.resolve()
         }
     }
 

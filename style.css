@@ -111,6 +111,7 @@ h1 br { display: block; }
 }
 .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--rose-edge); }
 .btn.soft { min-height: 50px; font-size: 20px; color: var(--rose); background: var(--cream); box-shadow: 0 4px 0 var(--pink-deep); }
+.card .btn.soft { background: #ffe0ea; } /* cream on the cream sheet would vanish */
 .btn:disabled { opacity: .55; }
 .link { flex: none; min-height: 44px; padding: 0 16px; font-size: 17px; font-weight: 700; color: var(--rose); }
 
@@ -219,6 +220,7 @@ label.label { display: block; }
 #lobby-list { list-style: none; padding: 0; display: grid; gap: 6px; }
 #lobby-list li { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 8px; background: #ffe9f0; border-radius: 16px; font-size: 18px; font-weight: 700; }
 #lobby-list svg { width: 34px; height: 34px; flex: none; }
+#lobby-list small { margin-left: auto; flex: none; font-size: 14px; opacity: .75; }
 #lobby-list span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #net {
   position: fixed;

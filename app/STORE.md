@@ -12,7 +12,7 @@ What is left before the game can go live, and what to answer in App Store Connec
 2. **Apple sign-in.** Xcode adds the capability to the app when it signs it. For the website, make a Services ID (domain `marlonsteiner.github.io`, return URL as above) and put it in `config.js` (`appleWeb`) and `identity.js` (`audience` of apple).
 3. **Apple key.** Apple requires that deleting an account also ends its Apple sign-in. In the developer account, make a key for Sign in with Apple and add `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_KEY` (the .p8 text) to the Vercel project `memory-chiess-accounts`.
 4. **Ads.** In AdMob, add the app and a Rewarded ad unit. Put their IDs in Xcode: App target, Build Settings, `ADMOB_APP_ID` and `ADMOB_REWARDED_UNIT`, **Release only**. Debug keeps Google's test ads, so never tap real ads on your own phone. Without a real ad unit a release build has no ads. Under Privacy & messaging, publish the European consent message.
-5. **Server and website.** Deploy `server/`, then push.
+5. **Server and website.** Deploy `server/`, then push. A day later, clear `stakes/` and `games/` from before the deploy in the Blob store: those old bet records still carry player names.
 6. **Bundle ID:** `io.github.marlonsteiner.memorychiess`. It can't change after the first upload.
 7. In `app/`: `npm run sync`, `npm run open`, then Product, Archive, Distribute App. Every later upload needs a higher build number.
 
@@ -52,11 +52,12 @@ The app doesn't ask to track, so there is no tracking pop-up.
 
 ## Review notes
 
-Record a short video on a real iPhone first (HochMund was rejected without one): start, a local game, sign in, an online game, the ad refill, deleting the account. Create a reviewer account on the website, then paste:
+Record a short video on a real iPhone first (HochMund was rejected without one): start, a local game, sign in, an online game, the ad refill, deleting the account. Create two reviewer accounts on the website, then paste:
 
-> Local games need no account: tap Local. Online play needs an account and a second player; use the account below on this device and the website (https://marlonsteiner.github.io/memory-chiess/) as the second player, or create a second account there. The coins are play money and can't be bought, paid out or traded. When a player has fewer than 1'000 coins, three optional rewarded ads (Google AdMob) refill them. Account deletion: tap your name on the start screen.
+> Local games need no account: tap Local. Online play needs two players with different accounts: sign in with the first account below on this device and tap Create a room, then open https://marlonsteiner.github.io/memory-chiess/ in a browser, sign in with the second account and join with the room code. The coins are play money and can't be bought, paid out or traded. When a player has fewer than 1'000 coins, three optional rewarded ads (Google AdMob) refill them. Account deletion: tap your name on the start screen.
 >
-> Username: … Password: …
+> First account: … Password: …
+> Second account: … Password: …
 
 ## Encryption question
 

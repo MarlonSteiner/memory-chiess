@@ -9,6 +9,8 @@ const MAX_SESSIONS = 5;
 const ADS_FOR_REFILL = 3;
 const AD_GAP_MS = 5000; // no rewarded ad is shorter, so a faster report isn't a watched ad
 const MAX_FAILS = 8;
+const KEEP_SETTLED = 30; // finished games remembered per player, so none is paid twice
+const PAYOUT_MS = 15 * 60 * 1000; // an interrupted payout can be finished this long; must be shorter than 30 games take
 const LOCK_MS = 10 * 60 * 1000;
 const NAME = /^[A-Za-z0-9_-]{3,10}$/;
 const GAME = /^[a-z0-9]{8,32}$/;
@@ -16,6 +18,8 @@ const GAME = /^[a-z0-9]{8,32}$/;
 const hashPassword = async (password, salt) => (await promisify(scrypt)(password, salt, 32)).toString('hex');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const userPath = (id) => `users/${id}.json`;
+// Bets are filed under a scramble of game and player, so they hold no name once an account is gone.
+const betTag = (game, id) => sha(`${game}:${id}`).slice(0, 32);
 const linkPath = (provider, sub) => `links/${provider}/${sha(sub)}.json`;
 
 class Refusal extends Error {
@@ -24,11 +28,12 @@ class Refusal extends Error {
 
 export function accounts(store, identity) {
   // Two phones can write the same account at once, so a lost race reads again and retries.
+  // An edit that returns false leaves the account as it is.
   async function change(id, edit) {
     for (let i = 0; i < 6; i++) {
       const found = await store.read(userPath(id));
       if (!found) throw new Refusal(404, 'That account no longer exists.');
-      edit(found.data);
+      if (edit(found.data) === false) return found.data;
       if (await store.update(userPath(id), found.data, found.etag)) return found.data;
     }
     throw new Refusal(503, 'The server is busy. Try again.');
@@ -60,7 +65,8 @@ export function accounts(store, identity) {
 
   async function addUser(username, extra) {
     const id = username.toLowerCase();
-    const user = { name: username, balance: START_BALANCE, sessions: [], fails: 0, lockedUntil: 0, ...extra };
+    // The key tells this account from a later one with the same name.
+    const user = { key: randomBytes(8).toString('hex'), name: username, balance: START_BALANCE, sessions: [], fails: 0, lockedUntil: 0, ...extra };
     const token = newSession(user, id);
     if (!await store.create(userPath(id), user)) throw new Refusal(409, 'That name is taken.');
     return { id, user, token };
@@ -79,17 +85,16 @@ export function accounts(store, identity) {
     return profile(user, token);
   }
 
-  // Wrong passwords count towards a short lockout, so nobody can guess one by trying thousands.
+  // Every try counts before the password is looked at, so a burst of guesses can't slip past the lockout.
   async function checkPassword(id, user, password, wrong) {
     if (!user.hash) throw wrong; // signs in with Google or Apple only
-    if (user.lockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Wait a few minutes.');
-    const given = Buffer.from(await hashPassword(password, user.salt), 'hex');
-    if (timingSafeEqual(given, Buffer.from(user.hash, 'hex'))) return;
     await change(id, (u) => {
+      if (u.lockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Wait a few minutes.');
       u.fails++;
       if (u.fails >= MAX_FAILS) { u.fails = 0; u.lockedUntil = Date.now() + LOCK_MS; }
     });
-    throw wrong;
+    const given = Buffer.from(await hashPassword(password, user.salt), 'hex');
+    if (!timingSafeEqual(given, Buffer.from(user.hash, 'hex'))) throw wrong;
   }
 
   async function login({ username, password }) {
@@ -99,7 +104,7 @@ export function accounts(store, identity) {
     const wrong = new Refusal(401, 'Wrong name or password.');
     if (!found) throw wrong;
     await checkPassword(id, found.data, password, wrong);
-    return startSession(id, (u) => { u.fails = 0; });
+    return startSession(id, (u) => { u.fails = 0; u.lockedUntil = 0; });
   }
 
   // Continue with Google or Apple. Three outcomes: signs in the player it belongs to, connects it to the
@@ -111,25 +116,45 @@ export function accounts(store, identity) {
     const me = token ? await signedIn(token) : null;
     const link = await store.read(path);
     const owner = link && await store.read(userPath(link.data.id));
-    if (owner?.data.links?.[provider]) {
+    const holds = (user) => user?.links?.[provider]?.path === path;
+    if (holds(owner?.data)) {
       if (me && me.id !== link.data.id) throw new Refusal(409, `That is already connected to ${owner.data.name}.`);
       return me ? profile(me.user) : startSession(link.data.id);
     }
-    if (link) await store.remove(path); // left over from a deleted account
-
     if (!me && username === undefined) return { needsName: true };
     if (!me) checkName(username);
-    if (me?.user.links?.[provider]) throw new Refusal(409, 'Your account already has one connected.');
+    const id = me ? me.id : username.toLowerCase();
+    const mine = me ? me.user : (await store.read(userPath(id)))?.data;
+    // A link that is already there is left over from a deleted account, so it is taken over. Losing the race is
+    // fine if the same sign-in was simply sent twice and the other request made the link.
+    const connect = async () => (link ? await store.update(path, { id }, link.etag) : await store.create(path, { id }))
+      || (await store.read(path))?.data.id === id;
+    // The account names this very sign-in, but its link never got saved: finish that instead of refusing.
+    if (holds(mine)) {
+      if (!await connect()) throw new Refusal(409, 'Please try again.');
+      return me ? profile(mine) : startSession(id);
+    }
+    if (!me && mine) throw new Refusal(409, 'That name is taken.');
+    const taken = new Refusal(409, 'Your account already has one connected.');
+    if (mine?.links?.[provider]) throw taken;
+
+    // Apple's code works once, so it is only spent when nothing else can go wrong with the name.
     const saved = provider === 'apple' ? await identity.keep(code, who.client, redirect) : null;
     const entry = { path, ...(saved && { apple: saved }) };
-    const id = me ? me.id : username.toLowerCase();
+    // The account comes first and the link second: a link nobody claims counts as left over.
     const added = me ? null : await addUser(username, { links: { [provider]: entry } });
-    if (!await store.create(path, { id })) {
-      if (added) await store.remove(userPath(id));
-      throw new Refusal(409, 'Please try again.');
+    const user = added ? added.user : await change(id, (u) => {
+      if (u.links?.[provider]) throw taken;
+      u.links = { ...u.links, [provider]: entry };
+    });
+    const undo = () => (added ? store.remove(userPath(id)) : change(id, (u) => { if (u.links?.[provider]?.path === path) delete u.links[provider]; }));
+    let failed = new Refusal(409, 'Please try again.');
+    const linked = await connect().catch((e) => { failed = e; return false; });
+    if (!linked) {
+      if ((await store.read(path))?.data.id !== id) await undo();
+      throw failed;
     }
-    if (added) return profile(added.user, added.token);
-    return profile(await change(id, (u) => { u.links = { ...u.links, [provider]: entry }; }));
+    return profile(user, added?.token);
   }
 
   async function signedIn(token) {
@@ -156,61 +181,89 @@ export function accounts(store, identity) {
     const links = Object.values(user.links ?? {});
     await store.remove(userPath(id));
     await Promise.all(links.map(async (l) => {
-      await store.remove(l.path);
+      if ((await store.read(l.path))?.data.id === id) await store.remove(l.path);
       if (l.apple) await identity.revoke(l.apple).catch((e) => console.error('apple revoke', e.message));
     }));
     return { deleted: true };
   }
 
   // Three watched ads fill an empty purse. The count is kept here, so closing the app keeps the progress.
-  async function ad(_, token) {
+  // Each watched ad has its own number, so a report that is sent again counts once.
+  async function ad({ id: watched }, token) {
     const { id } = await signedIn(token);
     return profile(await change(id, (u) => {
+      if (typeof watched === 'string' && watched && u.adId === watched) return false;
       if (u.balance >= MIN_BET) throw new Refusal(409, 'You still have coins to play with.');
       if (Date.now() - (u.adAt ?? 0) < AD_GAP_MS) throw new Refusal(429, 'That was too fast. Try again.');
       u.adAt = Date.now();
+      u.adId = typeof watched === 'string' ? watched.slice(0, 40) : '';
       u.ads = (u.ads ?? 0) + 1;
       if (u.ads >= ADS_FOR_REFILL) { u.ads = 0; u.balance = START_BALANCE; }
+      return true;
     }));
   }
+
+  const stakePath = (game, id) => `stakes/${game}/${betTag(game, id)}.json`;
+
+  // Bets from before this version are filed under the name.
+  const betOf = async (game, id) => (await store.read(stakePath(game, id)) ?? await store.read(`stakes/${game}/${id}.json`))?.data;
 
   // Each phone agrees to its own bet, so nobody can be charged for a game they never played.
   async function stake({ game, bet }, token) {
     const { id, user } = await signedIn(token);
     checkBet(game, bet);
     if (user.balance < bet) throw new Refusal(409, 'Not enough coins for this bet.');
-    await store.create(`stakes/${game}/${id}.json`, { bet });
+    await store.create(stakePath(game, id), { bet, ...(user.key && { key: user.key }) });
     return profile(user);
   }
 
-  // Every phone reports the end of the game. The first report pays out and the rest get the same answer.
+  // Pays a finished game. Safe to repeat: each account remembers the games it was settled for. A player who
+  // deleted their account mid-game just isn't charged (nor is anyone who took the name since).
+  // Accounts only remember their latest games, so an old one is never paid again, whatever state it is in.
+  async function payOut(game, file, bets) {
+    if (Date.now() - file.at > PAYOUT_MS) return;
+    const due = bets.filter(({ tag }) => file.deltas[tag]);
+    await Promise.all(due.map(({ id, tag, stake: bet }) => change(id, (u) => {
+      if (u.key !== bet?.key || u.settled?.includes(game)) return false;
+      u.balance = Math.max(0, u.balance + file.deltas[tag]);
+      u.settled = [...(u.settled ?? []), game].slice(-KEEP_SETTLED);
+      return true;
+    }).catch((e) => { if (e.status !== 404) throw e; })));
+    if (due.length < Object.values(file.deltas).filter(Boolean).length) return;
+    const now = await store.read(gamePath(game));
+    if (now?.data.open) await store.update(gamePath(game), { bet: file.bet, deltas: file.deltas }, now.etag);
+  }
+
+  const gamePath = (game) => `games/${game}.json`;
+
+  // Every phone reports the end of the game. The first report decides and the rest get the same answer.
+  // A game stays open until everyone is paid, so a later report finishes what an interrupted one began.
   async function settle({ game, bet, players, winners }, token) {
     const { id } = await signedIn(token);
     checkBet(game, bet);
     if (!Array.isArray(players) || !Array.isArray(winners) || players.length > 4) throw new Refusal(400, 'Unknown game.');
-    const path = `games/${game}.json`;
-    const done = await store.read(path);
-    if (done) return { delta: done.data.deltas[id] ?? 0 };
+    const ids = [...new Set(players.filter((p) => typeof p === 'string' && NAME.test(p)))];
+    const loadBets = () => Promise.all(ids.map(async (p) => ({ id: p, tag: betTag(game, p), stake: await betOf(game, p) })));
+    const answer = (file) => ({ delta: file.deltas[betTag(game, id)] ?? file.deltas[id] ?? 0 }); // by name in older games
 
-    const ids = players.filter((p) => typeof p === 'string' && NAME.test(p));
-    const stakes = await Promise.all(ids.map((p) => store.read(`stakes/${game}/${p}.json`)));
-    const betting = ids.filter((_, i) => stakes[i]?.data.bet === bet);
-    if (!betting.includes(id)) throw new Refusal(403, 'You have no bet in this game.');
-    const paid = betting.filter((p) => winners.includes(p));
+    const done = await store.read(gamePath(game));
+    if (done) {
+      if (done.data.open) await payOut(game, done.data, await loadBets());
+      return answer(done.data);
+    }
+
+    const betting = (await loadBets()).filter((b) => b.stake?.bet === bet);
+    if (!betting.some((b) => b.id === id)) throw new Refusal(403, 'You have no bet in this game.');
+    const paid = betting.filter((b) => winners.includes(b.id));
     const deltas = {};
     if (betting.length > 1 && paid.length) {
       const share = Math.floor((bet * betting.length) / paid.length);
-      for (const p of betting) deltas[p] = (paid.includes(p) ? share : 0) - bet;
+      for (const b of betting) deltas[b.tag] = (paid.includes(b) ? share : 0) - bet;
     }
-    if (!await store.create(path, { bet, deltas })) {
-      const first = await store.read(path);
-      return { delta: first.data.deltas[id] ?? 0 };
-    }
-    // A player who deleted their account mid-game just isn't paid; everyone else still is.
-    await Promise.all(Object.entries(deltas).filter(([, d]) => d).map(([p, d]) =>
-      change(p, (u) => { u.balance = Math.max(0, u.balance + d); })
-        .catch((e) => { if (e.status !== 404) throw e; })));
-    return { delta: deltas[id] ?? 0 };
+    const file = { bet, deltas, open: true, at: Date.now() };
+    const first = await store.create(gamePath(game), file) ? file : (await store.read(gamePath(game))).data;
+    if (first.open) await payOut(game, first, betting);
+    return answer(first);
   }
 
   const actions = {

@@ -21,7 +21,8 @@ const identity = {
 };
 const handle = accounts(store, identity);
 
-const PORT = 4192;
+const PORT = +process.env.PORT || 4192;
+const HOST = process.env.HOST || '127.0.0.1'; // HOST=0.0.0.0 lets a phone on the same Wi-Fi in
 const GAME = fileURLToPath(new URL('../../', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -80,4 +81,4 @@ http.createServer(async (req, res) => {
   }
   const file = await gameFile(decodeURIComponent(pathname));
   return file ? send(200, file.type, file.data) : send(404, 'text/plain', 'Not found');
-}).listen(PORT, '127.0.0.1', () => console.log(`Game on http://localhost:${PORT}, test players on http://localhost:${PORT}/test`));
+}).listen(PORT, HOST, () => console.log(`Game on http://localhost:${PORT}, test players on http://localhost:${PORT}/test`));
