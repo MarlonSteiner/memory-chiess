@@ -33,11 +33,7 @@ const Stage = (() => {
     box.setAttribute('aria-hidden', 'true');
     // Petals reach from the middle to past the corners, whatever the shape of the screen.
     box.style.setProperty('--reach', `${Math.hypot(innerWidth, innerHeight) * 0.6}px`);
-    const stars = Array.from({ length: 10 }, (_, i) => {
-      const a = (i / 10) * Math.PI * 2;
-      return `<span class="curtain-star" style="--x:${(Math.cos(a) * 19).toFixed(1)}vmax;--y:${(Math.sin(a) * 19).toFixed(1)}vmax">${Art.svg(24, Art.sparkle(12, 12, 1, i % 2 ? '#fff' : '#ffe08a'))}</span>`;
-    }).join('');
-    box.innerHTML = ring(BACK, 'back', 22.5) + ring(FRONT, 'front', 0) + `<div class="curtain-heart"></div>${stars}<div class="curtain-buddy">${Art.hero()}</div>`;
+    box.innerHTML = ring(BACK, 'back', 22.5) + ring(FRONT, 'front', 0) + `<div class="curtain-heart"></div><div class="curtain-buddy">${Art.hero()}</div>`;
     document.body.append(box);
     await later(CLOSE);
     swap();

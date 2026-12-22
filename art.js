@@ -192,8 +192,7 @@
     return svg(200,
       `<path d="M101 150C97 168 104 178 100 196" fill="none" stroke="#93bd9c" stroke-width="10" stroke-linecap="round"/>` +
       `<g class="hug">${leaf(79, 180, 18)}${leaf(122, 180, -18)}</g>` +
-      petals + ring + sweetFace(cx + 0.5, cy + 2.5, 52) +
-      sparkle(24, 166, 0.9, '#f6c544', 15) + sparkle(172, 170, 0.75, '#f6c544', -10) + sparkle(44, 186, 0.55, '#f6c544', 30));
+      petals + ring + sweetFace(cx + 0.5, cy + 2.5, 52));
   }
 
   // One petal of the curtain that closes and blooms open between the menu and a game. Its tip sits at the bottom.
