@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://memory-chiess-accounts.vercel.app wss://broker.hivemq.com:8884; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Privacy · Memory Chiess</title>
   <meta name="theme-color" content="#ffd6e3">
@@ -42,37 +43,40 @@
     <ul>
       <li>the player name you picked,</li>
       <li>if you continue with Google or Apple: the ID number they give the game for you, scrambled. The game never asks them for your email address or real name,</li>
-      <li>if you continue with email: only a scrambled fingerprint of your address, never the address itself. To check that it's yours, the game sends a six-digit code to it through Resend, an email service, which keeps a record of sent emails for a limited time. To stop anyone from mailing lots of strangers, the server also counts how many codes were asked for from your internet address, filed under a scramble of it,</li>
+      <li>if you continue with email: only a scrambled fingerprint of your address, never the address itself. To check that it's yours, the game sends a six-digit code to it through Resend, an email service, which keeps a record of sent emails for a limited time. </li>
       <li>if you use a password: the password, scrambled so it can't be read back (a salted scrypt hash),</li>
       <li>with Apple: a key that ends the sign-in at Apple when you delete your account,</li>
-      <li>your coins, how many ads you watched towards a refill, and the bets of games you played, filed under a scrambled code instead of your name.</li>
+      <li>your coins, how many ads you watched towards a refill, and the bets of games you played, filed under a scrambled code instead of your name,</li>
+      <li>the online rooms you opened or joined, with the secret that encrypts them and the public half of each player's signing key for that room,</li>
+      <li>to stop abuse: how often new accounts, wrong passwords, wrong room codes and sign-in codes came from your internet address. These counters hold only times, filed under a fingerprint (hash) of the address. That fingerprint isn't truly anonymous, so they are deleted after a day.</li>
     </ul>
     <p>The coins are play money. They can't be bought, paid out or traded.</p>
     <p>This is kept on Vercel, which runs the game's small server. Like most hosting services, Vercel briefly logs technical details of each request, such as your IP address.</p>
-    <p>Your phone keeps a sign-in key so you don't have to sign in every time. Signing out removes it.</p>
+    <p>Your phone keeps a sign-in key so you don't have to sign in every time. It stops working after 180 days, and signing out ends it on the server too.</p>
 
     <h2>Online rooms</h2>
-    <p>The moves of an online game travel through HiveMQ's public MQTT relay. They are encrypted with a key made from the room code, include only the players' names, their coins, a random number for each phone and the game itself, and disappear from the relay within a day. Anyone who knows the room code can read them, so only share it with the people you play with. While you're connected, HiveMQ sees your IP address.</p>
+    <p>The moves of an online game travel through HiveMQ's public MQTT relay. They are encrypted with a long secret that the game's server gives only to signed-in players who have the room code, so the relay and anyone listening to it can't read them. They include only the players' names, their coins, a random number for each phone and the game itself, and disappear from the relay within a day. Each phone signs its moves with a key made for that room, so nobody can send moves in someone else's name; the private half stays on the phone and is deleted after two days. Only share the room code with the people you play with. While you're connected, HiveMQ sees your IP address.</p>
 
     <h2>Ads in the app</h2>
     <p>If you run out of coins, the iPhone and iPad app offers three short video ads for a refill. To report an ad, use its own info button, or <b>Report an ad</b> on the same screen. They come from Google AdMob. Nothing is sent to AdMob until you open the refill screen.</p>
     <p>The game asks Google for non-personalized ads only, so they aren't based on what you do in other apps. To show ads, count them and prevent fraud, Google still receives technical details such as your IP address, device type and how the ad was used. Where the law asks for it, you choose first, and you can change your mind under <b>Ad privacy choices</b> on the same screen. More in <a href="https://policies.google.com/technologies/partner-sites">how Google uses this data</a>.</p>
 
     <h2>Deleting your account</h2>
-    <p>Open the game, tap your name on the start screen, confirm with your password or player name, and tap <b>Delete my account</b>. Your name, sign-in and coins are removed from the server right away. Results of past bets stay under a scrambled code instead of your name.</p>
-    <p data-support-only hidden>Forgot your password? Write to <a data-support></a> with your player name and something only you would know, such as about how many coins you have and when you last played. Once it's clear the account is yours, it is deleted.</p>
+    <p>Open the game, tap your name on the start screen, confirm with your password or player name, and tap <b>Delete my account</b>. Your name, sign-in and coins are removed from the server right away, and the records of your bets within three days.</p>
+    <p>Forgot your password? If email, Google or Apple is connected to the account, continue with it and delete the account yourself.</p>
+    <p data-support-only hidden>If not, write to <a data-support></a> with your player name. Without the password the game can't check who you are, so an account is only deleted when it is certain it's yours.</p>
 
     <h2>How long data is kept</h2>
     <ul>
       <li>Your account: until you delete it.</li>
       <li>Sign-in codes stop working after 10 minutes. The code files and the counters against abuse hold only times and scrambles, and are removed once nobody has used them for a day.</li>
-      <li>Room moves on the relay: one day.</li>
-      <li>Results of past bets: kept, under a scrambled code.</li>
+      <li>Rooms: the code works for a day; the room's record is removed after two. Room moves on the relay: one day.</li>
+      <li>Bets and game results: three days.</li>
       <li>Request logs at Vercel, sent-email records at Resend and data at Google AdMob: as long as their own policies say, which is short for logs.</li>
     </ul>
 
     <h2>Who else handles data</h2>
-    <p>Vercel (the server), Resend (the sign-in emails), HiveMQ (the room relay), Apple and Google (signing in) and Google AdMob (the ads) only get what they need for the jobs above. They must protect it at least as well as this policy does.
+    <p>GitHub (hosts the website, and like any web host sees your IP address when you load it), Vercel (the server), Resend (the sign-in emails), HiveMQ (the room relay), Apple and Google (signing in) and Google AdMob (the ads) only get what they need for the jobs above. They must protect it at least as well as this policy does.
 
     <h2>Children</h2>
     <p>The game doesn't ask for anyone's age, real name, location or contacts. An email address is only needed if you choose to sign in with it. The App Store rates the app 18+, because online games are played for (play money) coins.</p>
@@ -81,13 +85,7 @@
     <p data-support-only hidden>Write to <a data-support></a>.</p>
     <p>You can also ask on the game's page: <a href="https://github.com/MarlonSteiner/memory-chiess/issues">github.com/MarlonSteiner/memory-chiess/issues</a>.</p>
   </main>
-  <script src="config.js"></script>
-  <script>
-    // The contact address lives in config.js, so it is written down in one place only.
-    if (Config.support) {
-      for (const a of document.querySelectorAll('[data-support]')) { a.textContent = Config.support; a.href = `mailto:${Config.support}`; }
-      for (const p of document.querySelectorAll('[data-support-only]')) p.hidden = false;
-    }
-  </script>
+  <script src="config.js?v=16"></script>
+  <script src="privacy.js"></script>
 </body>
 </html>
