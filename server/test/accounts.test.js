@@ -1051,23 +1051,23 @@ test('a release check: account limits, deleting past a login lockout, results wi
 test('the daily cleanup removes counters and codes after a day, rooms after two, bets and games after three', async () => {
   const { sweep } = await import('../lib/cleanup.js');
   const now = Date.parse('2027-01-10T03:00:00Z');
-  const ago = (h) => new Date(now - h * 3600e3).toISOString();
-  const blobs = [
+  const files = new Map([
     ['limits/ip-a.json', 25], ['limits/reg-b.json', 1], ['codes/c.json', 25], ['codes/d.json', 1],
     ['rooms/AAAAA.json', 49], ['rooms/BBBBB.json', 25],
     ['stakes/g1/x.json', 73], ['stakes/g2/y.json', 49],
     ['games/g1.json', 73], ['games/g2.json', 49],
     ['users/ann.json', 999], ['links/google/z.json', 999],
-  ].map(([p, h]) => ({ url: `https://x/${p}`, pathname: p, uploadedAt: ago(h) }));
-  const gone = [];
+  ].map(([p, h]) => [p, now - h * 3600e3]));
   const asked = [];
-  const list = async ({ prefix, cursor }) => {
-    asked.push(prefix);
-    const all = blobs.filter((b) => b.pathname.startsWith(prefix));
-    return cursor ? { blobs: all.slice(1), hasMore: false } : { blobs: all.slice(0, 1), hasMore: all.length > 1, cursor: 'next' };
+  const store = {
+    async removeOlder(prefix, before) {
+      asked.push(prefix);
+      const old = [...files].filter(([p, at]) => p.startsWith(prefix) && at < before.getTime()).map(([p]) => p);
+      old.forEach((p) => files.delete(p));
+      return old.length;
+    },
   };
-  const removed = await sweep({ list, del: async (urls) => gone.push(...urls), now });
-  assert.equal(removed, 5);
-  assert.deepEqual(gone, ['limits/ip-a.json', 'codes/c.json', 'rooms/AAAAA.json', 'stakes/g1/x.json', 'games/g1.json'].map((p) => `https://x/${p}`));
+  assert.equal(await sweep(store, now), 5);
+  assert.deepEqual([...files.keys()].sort(), ['codes/d.json', 'games/g2.json', 'limits/reg-b.json', 'links/google/z.json', 'rooms/BBBBB.json', 'stakes/g2/y.json', 'users/ann.json']);
   assert.ok(!asked.some((p) => p.startsWith('users/') || p.startsWith('links/')), 'accounts and links are never swept');
 });

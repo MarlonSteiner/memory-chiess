@@ -34,7 +34,7 @@ Phones connect through HiveMQ's free public MQTT relay, so there is no server to
 
 ## Accounts server
 
-`server/` is a small Vercel function that keeps accounts and balances in a private Vercel Blob store. Passwords are stored as scrypt hashes, Google and Apple sign-ins as a scrambled ID number, and email sign-ins as a scrambled fingerprint of the address. The codes go out through Resend. `npm test` checks the rules; `npm run local` runs the whole game on your computer with pretend sign-ins and nothing saved. The result of a game is reported by the players' phones, so a player could fake a win against the people in their own game, but nobody can be charged for a game they didn't join.
+`server/` is a small Vercel function that keeps accounts and balances in a Postgres table at Supabase, reachable only by the server's own database login (`DATABASE_URL`). Passwords are stored as scrypt hashes, Google and Apple sign-ins as a scrambled ID number, and email sign-ins as a scrambled fingerprint of the address. The codes go out through Resend. `npm test` checks the rules; `npm run local` runs the whole game on your computer with pretend sign-ins and nothing saved (with `DATABASE_URL` set it uses the database's test table instead, and `node --test test/store.test.js` checks the store there). The result of a game is reported by the players' phones, so a player could fake a win against the people in their own game, but nobody can be charged for a game they didn't join.
 
 ## iPhone app
 

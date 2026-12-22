@@ -5,10 +5,14 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accounts } from '../lib/accounts.js';
+import { pgStore } from '../lib/pg-store.js';
 
 const files = new Map();
 let n = 0;
-const store = {
+// With DATABASE_URL set, accounts go to the real database's test table instead (memory_chiess_test), to try the
+// Postgres store end to end. The test page then can't list players.
+const db = process.env.DATABASE_URL && pgStore(process.env.DATABASE_URL, 'memory_chiess_test', { max: 10 });
+const store = db || {
   async read(p) { const f = files.get(p); return f ? { data: structuredClone(f.data), etag: f.etag } : null; },
   async create(p, data) { if (files.has(p)) return false; files.set(p, { data, etag: ++n }); return true; },
   async update(p, data, etag) { if (files.get(p)?.etag !== etag) return false; files.set(p, { data, etag: ++n }); return true; },
@@ -58,9 +62,11 @@ function pretend(provider, q) {
 
 const players = () => [...files].filter(([p]) => p.startsWith('users/')).map(([p, f]) => ({ id: p.slice(6, -5), ...f.data }));
 const testPage = () => page('Test players', `${players().map((u) => `<form method="post" action="/test/${encodeURIComponent(u.id)}"><button>Empty the purse of ${safe(u.name)} (${u.balance})</button></form>`).join('') || '<p>Nobody has signed in yet.</p>'}<h2>Emails</h2>${inbox.slice(0, 8).map((m) => `<p><b>${safe(m.code)}</b> for ${safe(m.to)}, ${safe(m.at)}</p>`).join('') || '<p>No codes sent yet.</p>'}<a href="/">Back to the game</a>`);
-function emptyPurse(id) {
-  const user = files.get(`users/${id}.json`)?.data;
-  if (user) Object.assign(user, { balance: 0, adAt: 0 });
+async function emptyPurse(id) {
+  for (let i = 0; i < 6; i++) {
+    const found = await store.read(`users/${id}.json`);
+    if (!found || await store.update(`users/${id}.json`, { ...found.data, balance: 0, adAt: 0 }, found.etag)) return;
+  }
 }
 
 http.createServer(async (req, res) => {
@@ -78,7 +84,7 @@ http.createServer(async (req, res) => {
   if (pathname === '/test/inbox') return send(200, 'application/json', JSON.stringify(inbox));
   if (pathname.startsWith('/test')) {
     if (req.method === 'POST') {
-      emptyPurse(decodeURIComponent(pathname.slice(6)));
+      await emptyPurse(decodeURIComponent(pathname.slice(6)));
       return res.writeHead(303, { Location: '/test' }).end();
     }
     return send(200, 'text/html', testPage());
