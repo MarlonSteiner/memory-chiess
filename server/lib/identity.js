@@ -40,8 +40,9 @@ export const identity = {
       const { payload } = await jwtVerify(token, p.keys, { issuer: p.issuer, audience: p.audience, algorithms: ['RS256'], requiredClaims: ['exp', 'sub'], clockTolerance: 60 });
       return { sub: payload.sub, client: payload.aud };
     } catch (e) {
-      if (e.code?.startsWith('ERR_JW')) return null; // forged, expired or for another app
-      throw e;
+      // Forged, expired, for another app, or not a token at all. Only a failure to reach the provider's keys is ours.
+      if (e.code === 'ERR_JWKS_TIMEOUT' || !e.code?.startsWith('ERR_J')) throw e;
+      return null;
     }
   },
 
