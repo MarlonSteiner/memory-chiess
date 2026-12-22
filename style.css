@@ -79,10 +79,10 @@ h1 br { display: block; }
   border-radius: 18px;
   background: #ffe9f0;
   color: var(--rose);
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
 }
-.count svg { flex: none; width: 27px; height: 27px; margin: 0 -1.5px; transition: scale .2s; }
-.count button:not(.on) svg { opacity: .8; }
-.count button.on svg { scale: 1.1; }
 .count button.on { background: var(--rose-btn); color: #fff; box-shadow: 0 3px 0 var(--rose-edge); }
 #names { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .name { display: flex; align-items: center; gap: 6px; min-width: 0; }

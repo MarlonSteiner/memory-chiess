@@ -1069,7 +1069,6 @@ function init() {
 
   document.querySelectorAll('.plus-coin').forEach((el) => { el.innerHTML = `+${Art.coin()}`; });
   for (const b of document.querySelectorAll('[data-count]')) {
-    b.innerHTML = BUDDIES.slice(0, +b.dataset.count).map((p, i) => Art.buddy(p, 50 + i)).join('');
     b.addEventListener('click', () => { playerCount = +b.dataset.count; renderNames(); });
   }
   $('#play').addEventListener('click', newGame);
