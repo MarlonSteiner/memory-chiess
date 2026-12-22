@@ -22,7 +22,7 @@ const SignIn = (() => {
     if (Config.native) {
       const got = await Native.call(provider === 'apple' ? 'signInWithApple' : 'signInWithGoogle', { clientId: Config.googleIos })
         .catch(() => { throw new Error(FAILED); });
-      return got.idToken ? { provider, ...got } : null;
+      return got?.idToken ? { provider, ...got } : null;
     }
     const p = WEB[provider];
     const trip = { provider, state: random(), nonce: random(), then };

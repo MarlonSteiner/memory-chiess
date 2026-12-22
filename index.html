@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 
@@ -119,6 +119,7 @@
     <a id="get-app" class="btn" target="_blank" rel="noopener" hidden>Get the app</a>
     <p id="purse-status" class="hint" role="status"></p>
     <button id="ad-privacy" class="link small" hidden>Ad privacy choices</button>
+    <a id="report-ad" class="link small" hidden>Report an ad</a>
     <button id="purse-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </section>
 
@@ -134,7 +135,7 @@
     <form id="delete-form" class="panel">
       <label class="label" for="delete-password">Delete account</label>
       <p class="note" id="delete-note"></p>
-      <input id="delete-password" class="field" maxlength="72">
+      <input id="delete-password" class="field" maxlength="72" aria-describedby="delete-note">
       <button id="delete-account" class="btn danger">Delete my account</button>
     </form>
     <p id="me-error" class="hint" role="status"></p>
@@ -143,6 +144,7 @@
   </section>
 
   <section id="lobby" class="screen stack" hidden>
+    <h2 class="sr">Your room</h2>
     <p class="sr">Your room code</p>
     <div id="room-code"></div>
     <button id="share-room" class="btn soft with-pic"><img class="pic" src="pics/invite.svg" alt="" draggable="false"><span>Invite</span></button>
@@ -166,6 +168,7 @@
   </section>
 
   <section id="game" class="screen" hidden>
+    <h2 class="sr">Game</h2>
     <div class="top">
       <button id="home" aria-label="Back to menu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v8.5h11V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -184,9 +187,9 @@
 
   <div id="net" role="status" hidden>Reconnecting…</div>
 
-  <div id="how-sheet" class="sheet" hidden>
+  <div id="how-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="how-title" hidden>
     <div class="card how-card">
-      <h2 class="sr">How to play</h2>
+      <h2 id="how-title" class="sr" tabindex="-1">How to play</h2>
       <ol class="steps">
         <li><span class="how-art" data-art="roll"></span><p>Roll<span class="sr"> the dice to get a color.</span></p></li>
         <li><span class="how-art" data-art="match"></span><p>Find it<span class="sr">: a chip of that color is one point, and you roll again.</span></p></li>
@@ -200,12 +203,12 @@
     </div>
   </div>
 
-  <div id="end-sheet" class="sheet" hidden>
+  <div id="end-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="winner-title" hidden>
     <div id="petals" aria-hidden="true"></div>
     <div class="card">
       <img class="pic trophy" src="pics/trophy.svg" alt="" draggable="false">
       <div id="winner-art"></div>
-      <h2 id="winner-title"></h2>
+      <h2 id="winner-title" tabindex="-1"></h2>
       <ul id="ranking"></ul>
       <p id="bet-result" class="hint" hidden></p>
       <button id="refill" class="btn soft with-pic" aria-label="Get more coins" hidden><img class="pic" src="pics/purse-empty.svg" alt="" draggable="false"><b class="plus-coin"></b></button>
@@ -215,13 +218,13 @@
     </div>
   </div>
 
-  <script src="config.js?v=14"></script>
-  <script src="drawings.js?v=14"></script>
-  <script src="art.js?v=14"></script>
-  <script src="stage.js?v=14"></script>
-  <script src="net.js?v=14"></script>
-  <script src="account.js?v=14"></script>
-  <script src="signin.js?v=14"></script>
-  <script src="game.js?v=14"></script>
+  <script src="config.js?v=15"></script>
+  <script src="drawings.js?v=15"></script>
+  <script src="art.js?v=15"></script>
+  <script src="stage.js?v=15"></script>
+  <script src="net.js?v=15"></script>
+  <script src="account.js?v=15"></script>
+  <script src="signin.js?v=15"></script>
+  <script src="game.js?v=15"></script>
 </body>
 </html>

@@ -382,3 +382,50 @@ test('email: only bare addresses, a daily limit on tries across codes, and a lim
   assert.equal((await call('emailCode', { email: 'p9@example.com' }, '', '5.6.7.8')).status, 200);
   assert.ok(!JSON.stringify([...files]).includes('1.2.3.4'), 'the internet address is not stored');
 });
+
+test('a release check: account limits, deleting past a login lockout, results with no winner, old Apple accounts', async () => {
+  const { call, revoked, files, user } = setup();
+  for (let i = 0; i < 10; i++) assert.equal((await call('register', { username: `kid${i}`, password: 'secret1' }, '', '9.9.9.9')).status, 200);
+  assert.equal((await call('register', { username: 'kid10', password: 'secret1' }, '', '9.9.9.9')).status, 429, 'ten new accounts an hour from one place');
+  assert.equal((await call('register', { username: 'kid10', password: 'secret1' }, '', '8.8.8.8')).status, 200);
+  assert.ok(!JSON.stringify([...files]).includes('9.9.9.9'));
+
+  const mia = await call('register', { username: 'Mia', password: 'secret1' });
+  for (let i = 0; i < 8; i++) await call('login', { username: 'mia', password: 'wrong12' });
+  assert.equal((await call('login', { username: 'mia', password: 'secret1' })).status, 429, 'a stranger locked the login');
+  assert.equal((await call('delete', { password: 'nope123' }, mia.json.token)).status, 403);
+  assert.equal((await call('delete', { password: 'secret1' }, mia.json.token)).status, 200, 'but not the delete');
+
+  const a = await call('register', { username: 'Ann', password: 'secret1' });
+  const b = await call('register', { username: 'Bob', password: 'secret1' });
+  await call('stake', { game: 'abcdefgh2', bet: 1000 }, a.json.token);
+  await call('stake', { game: 'abcdefgh2', bet: 1000 }, b.json.token);
+  const none = await call('settle', { game: 'abcdefgh2', bet: 1000, players: ['ann', 'bob'], winners: [] }, b.json.token);
+  assert.equal(none.status, 400, 'a loser can\'t cancel the game');
+  assert.equal((await call('settle', { game: 'abcdefgh2', bet: 1000, players: ['ann', 'bob'], winners: ['ann'] }, b.json.token)).json.delta, -1000);
+
+  // An Apple account made while the key was missing gets its token at the next sign-in, so deleting can end it.
+  const idToken = await jwt('apple', 'a9', { aud: 'app' });
+  await call('enter', { provider: 'apple', idToken, username: 'Zoe' });
+  delete user('zoe').links.apple.apple;
+  const back = await call('enter', { provider: 'apple', idToken, code: 'c-later' });
+  assert.equal(user('zoe').links.apple.apple.refresh, 'r-c-later');
+  await call('delete', { name: 'zoe' }, back.json.token);
+  assert.equal(revoked.at(-1).refresh, 'r-c-later');
+});
+
+test('the daily cleanup removes only counters and code files nobody touched for a day', async () => {
+  const { sweep } = await import('../lib/cleanup.js');
+  const now = Date.parse('2027-01-10T03:00:00Z');
+  const old = new Date(now - 25 * 3600e3).toISOString(), fresh = new Date(now - 3600e3).toISOString();
+  const blobs = [['limits/ip-a.json', old], ['limits/reg-b.json', fresh], ['codes/c.json', old], ['codes/d.json', fresh], ['users/ann.json', old]]
+    .map(([p, at]) => ({ url: `https://x/${p}`, pathname: p, uploadedAt: at }));
+  const gone = [];
+  const list = async ({ prefix, cursor }) => {
+    const all = blobs.filter((b) => b.pathname.startsWith(prefix));
+    return cursor ? { blobs: all.slice(1), hasMore: false } : { blobs: all.slice(0, 1), hasMore: all.length > 1, cursor: 'next' };
+  };
+  const removed = await sweep({ list, del: async (urls) => gone.push(...urls), now });
+  assert.equal(removed, 2);
+  assert.deepEqual(gone, ['https://x/limits/ip-a.json', 'https://x/codes/c.json']);
+});

@@ -30,9 +30,9 @@
   <a class="back" href="./">‹ Back to the game</a>
   <main>
     <h1>Privacy</h1>
-    <p class="date">Memory Chiess · Last updated December 22, 2026</p>
+    <p class="date">Memory Chiess · Last updated December 23, 2026</p>
 
-    <p>Memory Chiess is a free game made by Marlon Steiner. It has no tracking and no analytics, and nothing about you is sold. The only ads are in the iPhone and iPad app, and only if you choose to watch them.</p>
+    <p>Memory Chiess is a free game made by Marlon Steiner. The game itself has no tracking and no analytics, and nothing about you is sold. The only ads are in the iPhone and iPad app, and only if you choose to watch them.</p>
 
     <h2>Playing on one phone</h2>
     <p>A local game needs no account. The game remembers player names and an unfinished game on your device only. Nothing is sent anywhere.</p>
@@ -52,20 +52,42 @@
     <p>Your phone keeps a sign-in key so you don't have to sign in every time. Signing out removes it.</p>
 
     <h2>Online rooms</h2>
-    <p>The moves of an online game travel through HiveMQ's public MQTT relay. They are encrypted with a key made from the room code, include only the players' names, their coins, a random number for each phone and the game itself, and disappear from the relay within a day.</p>
+    <p>The moves of an online game travel through HiveMQ's public MQTT relay. They are encrypted with a key made from the room code, include only the players' names, their coins, a random number for each phone and the game itself, and disappear from the relay within a day. Anyone who knows the room code can read them, so only share it with the people you play with. While you're connected, HiveMQ sees your IP address.</p>
 
     <h2>Ads in the app</h2>
-    <p>If you run out of coins, the iPhone and iPad app offers three short video ads for a refill. They come from Google AdMob. Nothing is sent to AdMob until you open the refill screen.</p>
+    <p>If you run out of coins, the iPhone and iPad app offers three short video ads for a refill. To report an ad, use its own info button, or <b>Report an ad</b> on the same screen. They come from Google AdMob. Nothing is sent to AdMob until you open the refill screen.</p>
     <p>The game asks Google for non-personalized ads only, so they aren't based on what you do in other apps. To show ads, count them and prevent fraud, Google still receives technical details such as your IP address, device type and how the ad was used. Where the law asks for it, you choose first, and you can change your mind under <b>Ad privacy choices</b> on the same screen. More in <a href="https://policies.google.com/technologies/partner-sites">how Google uses this data</a>.</p>
 
     <h2>Deleting your account</h2>
-    <p>Open the game, tap your name on the start screen, confirm with your password or player name, and tap <b>Delete my account</b>. Your name, sign-in and coins are removed from the server right away. Results of past bets stay under their scrambled code, with nothing that says who played.</p>
+    <p>Open the game, tap your name on the start screen, confirm with your password or player name, and tap <b>Delete my account</b>. Your name, sign-in and coins are removed from the server right away. Results of past bets stay under a scrambled code instead of your name.</p>
+    <p data-support-only hidden>Forgot your password? Write to <a data-support></a> with your player name and something only you would know, such as about how many coins you have and when you last played. Once it's clear the account is yours, it is deleted.</p>
+
+    <h2>How long data is kept</h2>
+    <ul>
+      <li>Your account: until you delete it.</li>
+      <li>Sign-in codes stop working after 10 minutes. The code files and the counters against abuse hold only times and scrambles, and are removed once nobody has used them for a day.</li>
+      <li>Room moves on the relay: one day.</li>
+      <li>Results of past bets: kept, under a scrambled code.</li>
+      <li>Request logs at Vercel, sent-email records at Resend and data at Google AdMob: as long as their own policies say, which is short for logs.</li>
+    </ul>
+
+    <h2>Who else handles data</h2>
+    <p>Vercel (the server), Resend (the sign-in emails), HiveMQ (the room relay), Apple and Google (signing in) and Google AdMob (the ads) only get what they need for the jobs above. They must protect it at least as well as this policy does.
 
     <h2>Children</h2>
-    <p>The game doesn't ask for anyone's age, real name, location or contacts. An email address is only needed if you choose to sign in with it.</p>
+    <p>The game doesn't ask for anyone's age, real name, location or contacts. An email address is only needed if you choose to sign in with it. The App Store rates the app 18+, because online games are played for (play money) coins.</p>
 
     <h2>Questions</h2>
-    <p>Ask on the game's page: <a href="https://github.com/MarlonSteiner/memory-chiess/issues">github.com/MarlonSteiner/memory-chiess/issues</a>.</p>
+    <p data-support-only hidden>Write to <a data-support></a>.</p>
+    <p>You can also ask on the game's page: <a href="https://github.com/MarlonSteiner/memory-chiess/issues">github.com/MarlonSteiner/memory-chiess/issues</a>.</p>
   </main>
+  <script src="config.js"></script>
+  <script>
+    // The contact address lives in config.js, so it is written down in one place only.
+    if (Config.support) {
+      for (const a of document.querySelectorAll('[data-support]')) { a.textContent = Config.support; a.href = `mailto:${Config.support}`; }
+      for (const p of document.querySelectorAll('[data-support-only]')) p.hidden = false;
+    }
+  </script>
 </body>
 </html>

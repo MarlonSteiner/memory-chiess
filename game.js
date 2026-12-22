@@ -35,6 +35,9 @@ const MIN_BET = 1000;
 const BET_STEP = 500;
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I/L to mix up
 const CODE_LENGTH = 5;
+// Online, a player who doesn't move for this long is skipped, so one closed app can't freeze the game.
+const AWAY_MS = 75000;
+const AWAY_AGAIN_MS = 25000; // once they've been skipped before
 
 const $ = (s) => document.querySelector(s);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -350,7 +353,7 @@ function openMe() {
   const more = SignIn.providers.filter((p) => !links.includes(p));
   $('#me-connect').hidden = !links.length && !more.length;
   $('#connect-note').textContent = links.length ? `Connected to ${links.map(brand).join(' and ')}.` : '';
-  renderProviders($('#me-connect .providers'), more, 'Connect');
+  renderProviders($('#me-connect .providers'), more, 'Continue with'); // Apple's button may only say Sign in, Sign up or Continue
   const field = $('#delete-password');
   const typed = Account.hasPassword;
   $('#delete-note').textContent = `This removes your account and your coins for good. Type ${typed ? 'your password' : `"${Account.name}"`} to confirm.`;
@@ -372,6 +375,8 @@ async function deleteAccount() {
     await Account.remove(Account.hasPassword ? { password: typed } : { name: typed });
     leaveAccount();
   } catch (e) {
+    button.disabled = false;
+    if (!Account.signedIn) return withAccount(openMe); // signed out meanwhile: sign in, then back here
     $('#me-error').textContent = e.message;
   }
   button.disabled = false;
@@ -410,7 +415,7 @@ function renderPurse(status = '') {
   $('#purse-title').textContent = full ? 'All filled up!' : 'Out of coins';
   $('#purse-art').innerHTML = pic(full ? 'purse-happy' : 'purse-sad', 'hero-pic');
   $('#purse-slots').innerHTML = Array.from({ length: ADS_FOR_REFILL }, (_, i) => `<span class="${i < seen ? 'on' : ''}">${Art.coin()}</span>`).join('');
-  $('#purse-slots').setAttribute('aria-label', `${seen} of ${ADS_FOR_REFILL}`);
+  $('#purse-slots').setAttribute("aria-label", `${seen} of ${ADS_FOR_REFILL} ads watched`);
   $('#purse-text').innerHTML = full ? `${sr('You have')}${money(Account.balance)}`
     : Config.native ? `${sr(`Watch ${ADS_FOR_REFILL} short ads and get`)}<span class="trade"><i aria-hidden="true">${ADS_FOR_REFILL} ×</i>${pic('tv')}<i aria-hidden="true">=</i>${money(START_BALANCE)}</span>`
       : `Refills are in the iPhone and iPad app. ${Config.appStore ? 'Sign in there with the same account.' : 'It will be on the App Store soon.'}`;
@@ -422,6 +427,9 @@ function renderPurse(status = '') {
   $('#get-app').href = Config.appStore;
   $('#purse-status').textContent = status || (adBusy ? 'Getting an ad…' : !full && Config.native && ads && !ads.available ? 'No ads right now. Try again later.' : '');
   $('#ad-privacy').hidden = !ads?.privacy;
+  // Apple wants a way to report a bad ad. The ad's own info button reports to Google; this one reaches us.
+  $('#report-ad').hidden = !Config.native || !Config.support;
+  $('#report-ad').href = `mailto:${Config.support}?subject=${encodeURIComponent('Memory Chiess: an ad I want to report')}`;
 }
 
 async function watchAd() {
@@ -484,7 +492,7 @@ function renderPlayers() {
   const box = $('#players');
   box.dataset.n = game.players.length;
   box.innerHTML = game.players.map((p, i) => `
-    <div class="player" data-i="${i}">
+    <div class="player${p.left ? ' left' : ''}" data-i="${i}" role="group" aria-label="${safe(p.name)}${p.left ? ', left the game' : ''}">
       ${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}
       <b class="score">${p.score}</b>
       <span class="pname"></span>
@@ -523,7 +531,9 @@ const money = (n) => `<span class="money">${Art.coin()}${String(n).replace(/\B(?
 const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const current = () => game.players[game.turn];
 const isMine = () => !online || current().id === online.me;
-const isOver = () => game.chips.every((c) => c.gone);
+// Online, a game also ends when everyone else has left.
+const ended = (g) => g.chips.every((c) => c.gone) || g.players.filter((p) => !p.left).length < 2;
+const isOver = () => ended(game);
 
 // Everything the screen shows between animations follows from the state alone.
 function settle() {
@@ -547,6 +557,7 @@ function settle() {
         : game.again ? `${who}, roll again!` : `${who}, tap the dice!`;
     say(text, faceOf(p), name, isMine() ? pic('hand', 'tap') : pic('wait', 'look'));
   }
+  watchTurn();
 }
 
 /* ---------- Turn ---------- */
@@ -554,8 +565,24 @@ function settle() {
 // The rules: the same action gives the same result on every phone.
 function applyAction(g, act) {
   const s = JSON.parse(JSON.stringify(g));
-  const pass = () => { s.turn = (s.turn + 1) % s.players.length; };
+  // The dice goes to the next player who is still in the game.
+  const pass = () => {
+    for (let k = 1; k <= s.players.length; k++) {
+      const i = (s.turn + k) % s.players.length;
+      if (!s.players[i].left) { s.turn = i; return; }
+    }
+  };
   s.again = false;
+  // Online only: a player left for good, or didn't move for a long time.
+  if (act.t === 'leave' || act.t === 'skip') {
+    const p = s.players[act.who];
+    if (!p || s.chips.every((c) => c.gone)) return s; // a finished game stays as it ended
+    if (act.t === 'leave') p.left = true;
+    else p.skips = (p.skips || 0) + 1;
+    if (s.turn === act.who) { s.pending = null; pass(); }
+    return s;
+  }
+  delete s.players[s.turn].skips; // they're back
   if (act.t === 'roll') {
     if (act.face === BLACK.id) pass();
     else s.pending = act.face;
@@ -580,7 +607,10 @@ function act(a) {
   const next = applyAction(game, a);
   if (online) {
     online.seq++;
+    online.game = next;
     online.room.state(roomMessage(a, next));
+  } else {
+    store.set(SAVE_KEY, next); // saved now, so going home mid-animation can't undo a move
   }
   play(a, next);
 }
@@ -592,14 +622,17 @@ function play(a, next) {
     if (me !== session) return null;
     const before = game;
     game = next;
-    return a.t === 'roll' ? showRoll(a, before, me) : showPick(a, before, me);
+    if (a.t === 'roll') return showRoll(a, before, me);
+    if (a.t === 'pick') return showPick(a, before, me);
+    return showNote(a, before, me);
   }).catch(console.error);
 }
 
 function spinTo(face) {
   const pose = CUBE[DICE_FACES.indexOf(face)];
-  cubeX = Math.ceil(cubeX / 360) * 360 + 720 + pose.x;
-  cubeY = Math.ceil(cubeY / 360) * 360 + 1080 + pose.y;
+  const spins = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1; // with Reduce Motion it just turns to the face
+  cubeX = Math.ceil(cubeX / 360) * 360 + 720 * spins + pose.x;
+  cubeY = Math.ceil(cubeY / 360) * 360 + 1080 * spins + pose.y;
   $('#cube').style.transform = `rotateX(${cubeX}deg) rotateY(${cubeY}deg)`;
 }
 
@@ -614,6 +647,45 @@ function roll() {
 function pick(el) {
   if (phase !== 'pick' || !isMine()) return;
   act({ t: 'pick', i: +el.dataset.i });
+}
+
+// Someone left or was skipped: say so, then carry on.
+async function showNote(a, before, me) {
+  if (me !== session) return;
+  phase = 'busy';
+  const p = before.players[a.who];
+  renderPlayers();
+  say(a.t === 'leave' ? `${safe(p.name)} left the game` : `${safe(p.name)} is away, so the next player goes`, faceOf(p), pic('wait', 'look'));
+  await wait(1600);
+  if (me === session) settle();
+}
+
+// Online: if the player whose turn it is doesn't move for a long time, the next players skip them, one after the other.
+function watchTurn() {
+  if (!online) return;
+  clearTimeout(online.idle);
+  if (online.status !== 'play' || isOver() || isMine()) return;
+  const mine = online;
+  const { seq } = online;
+  const away = game.turn;
+  const me = game.players.findIndex((p) => p.id === online.me);
+  if (me < 0 || game.players[me].left) return;
+  let rank = 0; // 1 for the next player, 2 for the one after
+  for (let k = 1, i = away; k < game.players.length; k++) {
+    i = (away + k) % game.players.length;
+    if (game.players[i].left) continue;
+    rank++;
+    if (i === me) break;
+  }
+  const delay = (game.players[away].skips ? AWAY_AGAIN_MS : AWAY_MS) + (rank - 1) * 10000;
+  const due = Date.now() + delay;
+  mine.idle = setTimeout(() => {
+    if (online !== mine || mine.seq !== seq || game.turn !== away || phase === 'busy') return;
+    // Late means this phone was asleep: the news from while it slept comes first, so wait a full round again.
+    if (Date.now() - due > 2000) return watchTurn();
+    if (document.hidden || !mine.up) return watchTurn(); // can't tell who is away while this phone is offline
+    act({ t: 'skip', who: away });
+  }, delay);
 }
 
 async function showRoll(a, before, me) {
@@ -747,8 +819,11 @@ function finish() {
   if (!online) store.del(SAVE_KEY);
   // Score cards can lag behind the last flying chip, so settle them before the sheet opens.
   game.players.forEach((p, i) => { document.querySelector(`.player[data-i="${i}"] .score`).textContent = p.score; });
-  const top = Math.max(...game.players.map((p) => p.score));
-  const winners = game.players.filter((p) => p.score === top);
+  // Whoever left an online game can't win it.
+  const still = game.players.filter((p) => !p.left);
+  const top = Math.max(...still.map((p) => p.score));
+  const winners = still.filter((p) => p.score === top);
+  if (online) clearTimeout(online.idle);
   $('#winner-art').innerHTML = winners.map((p) => Art.buddy(BUDDIES[p.buddy], 50 + p.buddy, true)).join('');
   $('#winner-title').textContent = winners.length > 1 ? "It's a tie!" : `${winners[0].name} wins!`;
   $('#ranking').innerHTML = '';
@@ -756,6 +831,8 @@ function finish() {
     const li = document.createElement('li');
     li.innerHTML = `${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}<span></span><b>${p.score}</b>`;
     li.querySelector('span').textContent = p.name;
+    li.classList.toggle('left', !!p.left);
+    if (p.left) li.insertAdjacentHTML('beforeend', sr(' (left)'));
     $('#ranking').append(li);
   });
   $('#petals').innerHTML = Array.from({ length: 26 }, (_, i) => {
@@ -774,6 +851,7 @@ function finish() {
   $('#again').hidden = !canRestart;
   $('#waiting-host').hidden = canRestart;
   $('#end-sheet').hidden = false;
+  $('#winner-title').focus(); // VoiceOver reads out who won
 }
 
 async function settleBet(winners) {
@@ -812,9 +890,19 @@ store.set(DEVICE_KEY, device);
 const seat = () => ({ id: Account.id, name: Account.name, balance: Account.balance, device });
 const canPay = (p) => p.balance >= MIN_BET;
 
-function roomMessage(a = null, g = game) {
-  const { seq, status, host, lobby, bet } = online;
-  return { seq, status, host, lobby, bet, game: g, act: a };
+function roomMessage(a = null, g = game, o = online) {
+  const { seq, status, host, lobby, bet, me } = o;
+  Object.assign(o, { act: a, by: me });
+  return { seq, status, host, lobby, bet, game: g, act: a, by: me };
+}
+
+// Two phones can send the same number at once, say a skip just as the slow player moves.
+// Every phone keeps the same one of the two: a move beats a goodbye beats a skip, then the lower account id.
+const weight = (a) => (!a ? 3 : a.t === 'leave' ? 1 : a.t === 'skip' ? 0 : 2);
+function beats(msg, o) {
+  if (msg.seq !== o.seq || msg.status !== 'play' || o.status !== 'play') return false;
+  const d = weight(msg.act) - weight(o.act);
+  return d ? d > 0 : String(msg.by ?? '') < String(o.by ?? '');
 }
 
 // The room only knows the balances players came in with, so everyone says when theirs has changed.
@@ -849,6 +937,7 @@ function setOnlineBusy(busy) {
 function leaveRoom() {
   if (!online) return;
   clearTimeout(online.joinTimeout);
+  clearTimeout(online.idle);
   clearInterval(online.joining);
   online.room?.close();
   online = null;
@@ -872,8 +961,8 @@ async function connectRoom(code) {
   online = { code, me: Account.id, host: null, seq: 0, status: 'joining', lobby: [], bet: MIN_BET, room: null };
   const mine = online;
   const room = await Net.open(code, {
-    onStatus: (up) => { if (online === mine) showNet(up); },
-    onState: (msg) => { if (online === mine) onRoomState(msg); },
+    onStatus: (up) => { mine.up = up; if (online === mine) showNet(up); },
+    onState: (msg) => { if (online === mine) onRoomState(msg); else mine.leaving?.(msg); },
     onAsk: (msg) => { if (online === mine) onRoomAsk(msg); },
   });
   if (online !== mine) room.close();
@@ -905,7 +994,7 @@ async function createRoom() {
 
 async function joinRoom(code = cleanCode($('#join-code').value)) {
   if (code.length !== CODE_LENGTH) {
-    $('#online-error').textContent = `Room codes have ${CODE_LENGTH} letters.`;
+    $('#online-error').textContent = `Room codes have ${CODE_LENGTH} characters.`;
     return;
   }
   // Going back to a game you're already in is always allowed, even with an empty purse.
@@ -964,10 +1053,11 @@ function onRoomAsk(msg) {
 }
 
 function onRoomState(msg) {
-  if (msg.seq <= online.seq && online.status !== 'joining') return;
+  if (msg.seq <= online.seq && online.status !== 'joining' && !beats(msg, online)) return;
   const firstLook = online.status === 'joining';
   const next = msg.seq === online.seq + 1;
-  Object.assign(online, { seq: msg.seq, status: msg.status, host: msg.host, lobby: msg.lobby, bet: msg.bet });
+  const wasPlaying = online.status === 'play';
+  Object.assign(online, { seq: msg.seq, status: msg.status, host: msg.host, lobby: msg.lobby, bet: msg.bet, game: msg.game, act: msg.act, by: msg.by });
   clearTimeout(online.joinTimeout);
 
   if (msg.status === 'closed') {
@@ -997,6 +1087,7 @@ function onRoomState(msg) {
   }
 
   if (msg.status === 'lobby') {
+    if (wasPlaying) session++; // a last animation still running mustn't open the end screen over the lobby
     if (member) {
       renderLobby();
       if (!current && msg.host === online.me) tellBalance();
@@ -1096,8 +1187,42 @@ function startRoomGame() {
   game = { id: makeCode().toLowerCase() + Date.now().toString(36), bet: online.bet, players, chips: dealChips(), turn: 0, pending: null, again: false };
   online.status = 'play';
   online.seq++;
+  online.game = game;
   online.room.state(roomMessage());
   startBoard();
+}
+
+// Home during a running online game leaves it for good. The others play on and the bet counts as lost.
+function leaveGame() {
+  if (!confirm(`Leave this game? You can't come back to it${(online.game || game).bet ? ', and your bet counts as lost' : ''}.`)) return;
+  const mine = online;
+  clearTimeout(mine.idle);
+  clearInterval(mine.joining);
+  store.del(ROOM_KEY);
+  online = null;
+  openMenu();
+  // Moves that came in while the question was open are only read now, so the goodbye waits for them.
+  // It goes out again on top of anything newer until the room shows this player gone.
+  let tries = 0;
+  const done = () => { mine.leaving = null; setTimeout(() => mine.room?.close(), 400); };
+  mine.leaving = (msg) => {
+    if (msg.seq > mine.seq || beats(msg, mine)) Object.assign(mine, { seq: msg.seq, status: msg.status, host: msg.host, lobby: msg.lobby, bet: msg.bet, game: msg.game, act: msg.act, by: msg.by });
+  };
+  const send = () => {
+    const g = mine.game;
+    const i = g ? g.players.findIndex((p) => p.id === mine.me) : -1;
+    if (mine.status !== 'play' || i < 0 || g.players[i].left || ended(g) || tries++ >= 4) return done();
+    const a = { t: 'leave', who: i };
+    const next = applyAction(g, a);
+    // If the host leaves, the next player still in the game takes over the room.
+    if (mine.host === mine.me) mine.host = next.players.find((p) => !p.left)?.id ?? mine.host;
+    mine.lobby = mine.lobby.filter((p) => p.id !== mine.me);
+    mine.seq++;
+    mine.game = next;
+    mine.room.state(roomMessage(a, next, mine));
+    setTimeout(send, 2000);
+  };
+  setTimeout(send, 600);
 }
 
 async function shareRoom() {
@@ -1116,6 +1241,9 @@ async function shareRoom() {
 }
 
 function leaveLobby() {
+  clearInterval(online.joining);
+  clearTimeout(online.joinTimeout);
+  clearTimeout(online.idle);
   if (online.host === online.me) {
     online.status = 'closed';
     online.seq++;
@@ -1154,6 +1282,7 @@ function howArt(kind) {
 function openSheet(sheet) {
   sheet.classList.remove('leaving');
   sheet.hidden = false;
+  sheet.querySelector('h2')?.focus({ preventScroll: true }); // VoiceOver starts reading here
 }
 
 function closeSheet(sheet) {
@@ -1224,7 +1353,11 @@ function init() {
   $('#how').addEventListener('click', () => openSheet($('#how-sheet')));
   $('[data-close]').addEventListener('click', () => closeSheet($('#how-sheet')));
   $('#how-sheet').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(e.currentTarget); });
-  $('#home').addEventListener('click', openMenu);
+  $('#home').addEventListener('click', () => {
+    const g = online?.game || game; // the room may be further along than the animation here
+    if (online?.status === 'play' && g && !ended(g)) leaveGame();
+    else openMenu();
+  });
   $('#dice').addEventListener('click', roll);
   $('#chips').addEventListener('click', (e) => {
     const el = e.target.closest('.slot');

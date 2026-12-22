@@ -22,7 +22,10 @@ const post = (path, fields) => fetch(APPLE + path, { method: 'POST', body: new U
 // Apple wants its sign-ins ended when an account is deleted. That needs the key from the developer account.
 async function appleSecret(client) {
   const { APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_KEY } = process.env;
-  if (!APPLE_TEAM_ID || !APPLE_KEY_ID || !APPLE_KEY) return null;
+  if (!APPLE_TEAM_ID || !APPLE_KEY_ID || !APPLE_KEY) {
+    console.error('apple: APPLE_TEAM_ID, APPLE_KEY_ID or APPLE_KEY is missing, so Apple sign-ins can\'t be ended on delete');
+    return null;
+  }
   return new SignJWT({}).setProtectedHeader({ alg: 'ES256', kid: APPLE_KEY_ID })
     .setIssuer(APPLE_TEAM_ID).setSubject(client).setAudience(APPLE).setIssuedAt().setExpirationTime('5m')
     .sign(await importPKCS8(APPLE_KEY.replace(/\\n/g, '\n'), 'ES256'));
@@ -48,7 +51,8 @@ export const identity = {
       const secret = typeof code === 'string' && await appleSecret(client);
       if (!secret) return null;
       const res = await post('/auth/token', { client_id: client, client_secret: secret, code, grant_type: 'authorization_code', ...(redirect && { redirect_uri: redirect }) });
-      const { refresh_token: refresh } = await res.json();
+      const { refresh_token: refresh, error } = await res.json().catch(() => ({}));
+      if (!res.ok || !refresh) console.error('apple keep', res.status, error ?? 'no refresh token');
       return refresh ? { refresh, client } : null;
     } catch (e) {
       console.error('apple keep', e.message);
@@ -58,6 +62,8 @@ export const identity = {
 
   async revoke({ refresh, client }) {
     const secret = await appleSecret(client);
-    if (secret) await post('/auth/revoke', { client_id: client, client_secret: secret, token: refresh, token_type_hint: 'refresh_token' });
+    if (!secret) return;
+    const res = await post('/auth/revoke', { client_id: client, client_secret: secret, token: refresh, token_type_hint: 'refresh_token' });
+    if (!res.ok) throw new Error(`revoke answered ${res.status}`);
   },
 };

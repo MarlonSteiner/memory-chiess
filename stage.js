@@ -19,6 +19,13 @@ const Stage = (() => {
       s.hidden = s.id !== at;
       s.classList.remove('sprout');
     }
+    // VoiceOver goes on from the new screen's title, unless the game already put the focus somewhere in it.
+    const here = document.getElementById(at);
+    const title = here?.querySelector('h1, h2');
+    if (title && !here.contains(document.activeElement)) {
+      if (!title.hasAttribute('tabindex')) title.setAttribute('tabindex', '-1');
+      title.focus({ preventScroll: true });
+    }
   }
 
   function ring(pal, layer, turn) {

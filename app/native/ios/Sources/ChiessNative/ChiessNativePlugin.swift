@@ -61,7 +61,7 @@ extension ChiessNativePlugin: ASAuthorizationControllerDelegate, ASAuthorization
 
     public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
         if (error as? ASAuthorizationError)?.code == .canceled {
-            signInCall?.resolve()
+            signInCall?.resolve([:])
         } else {
             signInCall?.reject(error.localizedDescription)
         }
@@ -99,10 +99,10 @@ extension ChiessNativePlugin: ASWebAuthenticationPresentationContextProviding {
         DispatchQueue.main.async {
             let session = ASWebAuthenticationSession(url: page.url!, callbackURLScheme: scheme) { back, error in
                 self.webSession = nil
-                if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return call.resolve() }
+                if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return call.resolve([:]) }
                 let items = back.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
                 let value = { (name: String) in items.first { $0.name == name }?.value }
-                if value("error") == "access_denied" { return call.resolve() }
+                if value("error") == "access_denied" { return call.resolve([:]) }
                 guard let code = value("code"), value("state") == state else { return call.reject("No code") }
                 self.trade(code, client: client, redirect: redirect, verifier: verifier, for: call)
             }
@@ -151,7 +151,9 @@ extension ChiessNativePlugin: FullScreenContentDelegate {
     private var slot: String? {
         guard let id = Bundle.main.object(forInfoDictionaryKey: "RewardedAdUnit") as? String, id.hasPrefix("ca-app-pub-") else { return nil }
         #if !DEBUG
-        if id.hasPrefix("ca-app-pub-3940256099942544") { return nil }
+        // Google's sample IDs never go out: not as the slot, and not as the app ID in Info.plist.
+        let app = Bundle.main.object(forInfoDictionaryKey: "GADApplicationIdentifier") as? String ?? ""
+        if id.hasPrefix("ca-app-pub-3940256099942544") || app.hasPrefix("ca-app-pub-3940256099942544") { return nil }
         #endif
         return id
     }

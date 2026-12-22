@@ -21,6 +21,7 @@ const RESEND_MS = 30 * 1000;
 const SENDS_PER_HOUR = 5; // per address, so nobody can flood someone's inbox
 const SENDS_PER_DAY = 10;
 const CHECKS_PER_DAY = 20; // per address, across all its codes, so guessing slowly over weeks doesn't work either
+const NEW_ACCOUNTS_PER_HOUR = 10; // per phone or computer; a family at one table still fits
 const IP_PER_HOUR = 10; // per phone or computer, so one script can't mail lots of strangers
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -90,8 +91,10 @@ export function accounts(store, identity, mail = { ready: false }) {
     return profile(user, token);
   }
 
-  async function register({ username, password }) {
+  async function register({ username, password }, ip) {
     checkLogin(username, password);
+    // One place can only make so many accounts, so a script can't fill the store.
+    if (ip) await count(`limits/reg-${sha(String(ip))}.json`, NEW_ACCOUNTS_PER_HOUR, HOUR, new Refusal(429, 'Too many new accounts from here. Try again later.'));
     const salt = randomBytes(16).toString('hex');
     const { user, token } = await addUser(username, { salt, hash: await hashPassword(password, salt) });
     return profile(user, token);
@@ -211,6 +214,11 @@ export function accounts(store, identity, mail = { ready: false }) {
     const holds = (user) => user?.links?.[provider]?.path === path;
     if (holds(owner?.data)) {
       if (me && me.id !== link.data.id) throw new Refusal(409, `That is already connected to ${owner.data.name}.`);
+      // An Apple account saved before the Apple key was set up gets its token now, so deleting it can end the sign-in.
+      if (provider === 'apple' && code && !owner.data.links.apple.apple) {
+        const saved = await identity.keep(code, who.client, redirect);
+        if (saved) await change(link.data.id, (u) => { if (u.links?.apple?.path === path) u.links.apple.apple = saved; }).catch(() => {});
+      }
       return me ? profile(me.user) : startSession(link.data.id);
     }
     if (!me && username === undefined) return { needsName: true };
@@ -266,7 +274,14 @@ export function accounts(store, identity, mail = { ready: false }) {
     const { id, user } = await signedIn(token);
     if (user.hash) {
       if (typeof password !== 'string') throw new Refusal(400, 'Type your password to delete your account.');
-      await checkPassword(id, user, password, new Refusal(403, 'Wrong password.')); // not 401, which signs the phone out
+      // Its own count of wrong tries: strangers guessing at the login can't block a signed-in player from deleting.
+      await change(id, (u) => {
+        if (u.deleteLockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Wait a few minutes.');
+        u.deleteFails = (u.deleteFails ?? 0) + 1;
+        if (u.deleteFails >= MAX_FAILS) { u.deleteFails = 0; u.deleteLockedUntil = Date.now() + LOCK_MS; }
+      });
+      const given = Buffer.from(await hashPassword(password, user.salt), 'hex');
+      if (!timingSafeEqual(given, Buffer.from(user.hash, 'hex'))) throw new Refusal(403, 'Wrong password.'); // not 401, which signs the phone out
     } else if (String(name).trim().toLowerCase() !== id) {
       throw new Refusal(403, `Type ${user.name} to delete your account.`);
     }
@@ -335,6 +350,7 @@ export function accounts(store, identity, mail = { ready: false }) {
     const { id } = await signedIn(token);
     checkBet(game, bet);
     if (!Array.isArray(players) || !Array.isArray(winners) || players.length > 4) throw new Refusal(400, 'Unknown game.');
+    if (!winners.length) throw new Refusal(400, 'A game always has a winner.'); // so nobody can cancel a game they lost
     const ids = [...new Set(players.filter((p) => typeof p === 'string' && NAME.test(p)))];
     const loadBets = () => Promise.all(ids.map(async (p) => ({ id: p, tag: betTag(game, p), stake: await betOf(game, p) })));
     const answer = (file) => ({ delta: file.deltas[betTag(game, id)] ?? file.deltas[id] ?? 0 }); // by name in older games
@@ -360,7 +376,7 @@ export function accounts(store, identity, mail = { ready: false }) {
   }
 
   const actions = {
-    register: (body) => register(body),
+    register: (body, _, ip) => register(body, ip),
     emailCode,
     login: (body) => login(body),
     me: async (_, token) => profile((await signedIn(token)).user),
