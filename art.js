@@ -54,7 +54,7 @@
   const INK = '#3d2b30';
 
   // Each color has its own expression, so colors can also be told apart without seeing them.
-  function face(kind, cx, cy, s, ink = INK) {
+  function face(kind, cx, cy, s, ink = INK, blink = false) {
     const e = 0.32 * s, y = cy - 0.04 * s;
     const eye = (x) => `<ellipse cx="${x}" cy="${y}" rx="${0.105 * s}" ry="${0.135 * s}" fill="${ink}"/>` +
       `<circle cx="${x + 0.03 * s}" cy="${y - 0.05 * s}" r="${0.035 * s}" fill="#fff"/>`;
@@ -78,7 +78,8 @@
         return arc(cx - e, false) + arc(cx + e, false) +
           `<ellipse cx="${cx}" cy="${my + 0.03 * s}" rx="${0.05 * s}" ry="${0.04 * s}" fill="${ink}"/>`;
       default:
-        return blush + eye(cx - e) + eye(cx + e) + smile;
+        // The mascot's eyes blink (see .blink in style.css), so they get their own group, centred on the face.
+        return blush + (blink ? `<g class="blink" style="transform-origin:${cx}px ${y}px">${eye(cx - e)}${eye(cx + e)}</g>` : eye(cx - e) + eye(cx + e)) + smile;
     }
   }
 
@@ -122,8 +123,7 @@
     if (!withFace) return svg(100, wash(50, 50, 48, p, seed, p.shape) +
       `<path d="${blob(50, 50, 19, seed + 5, 'circle', 0.05)}" fill="#fff7dc"/><path d="${blob(50, 50, 9, seed + 6, 'circle', 0.05)}" fill="${p.edge}" opacity=".55"/>`);
     return svg(100, wash(50, 50, 48, p, seed, p.shape) +
-      `<path d="${blob(50, 50, p.face === 'sweet' ? 29 : 27, seed + 5, 'circle', 0.06)}" fill="#fff7dc"/>` +
-      (p.face === 'sweet' ? sweetFace(50, 51, 42) : face(p.face, 50, 50, 27)));
+      `<path d="${blob(50, 50, 27, seed + 5, 'circle', 0.06)}" fill="#fff7dc"/>` + face(p.face === 'sweet' ? 'smile' : p.face, 50, 50, 27));
   }
 
   const coin = () => `<svg class="coin" viewBox="0 0 1024 1024" role="img" aria-label="coins">${Object.values(Drawings.coin).join('')}</svg>`;
@@ -152,47 +152,17 @@
   // The dice's black side: a sleepy swirl with a bow, dropped so it lands with a squash.
   const poop = (withFace = true) => svg(100, `<g class="plop">${drawn(Object.entries(Drawings.poop).filter(([part]) => withFace || part !== 'sleepy-face').map(([, d]) => d))}</g>`);
 
-  // The flower's own face: big shiny eyes set wide apart, lashes on the outside, tiny brows and a small smile.
-  // s is the width of the whole face. The eyes are one group, so they can blink together.
-  function sweetFace(cx, cy, s) {
-    const n = (v) => +(v * s).toFixed(2);
-    const side = (m) => { // drawn for the right side, mirrored for the left; the shine stays put
-      const x = m * 0.29;
-      // Rounded lashes that start inside the eye and fan out.
-      const lash = (a, len) => {
-        const r = (a * Math.PI) / 180, d = 0.135 + len / 2;
-        return `<ellipse rx="${n(len / 2 + 0.03)}" ry="${n(0.027)}" fill="${INK}" transform="translate(${n(x + m * Math.cos(r) * d)} ${n(-Math.sin(r) * d * 1.07)}) rotate(${m * -(a + 9)})"/>`;
-      };
-      return {
-        eye: lash(64, 0.07) + lash(36, 0.082) + lash(9, 0.066) +
-          `<ellipse cx="${n(x)}" cy="0" rx="${n(0.158)}" ry="${n(0.168)}" fill="${INK}"/>` +
-          `<ellipse cx="${n(x - 0.03)}" cy="${n(-0.058)}" rx="${n(0.054)}" ry="${n(0.058)}" fill="#fff"/>` +
-          `<circle cx="${n(x + 0.056)}" cy="${n(0.062)}" r="${n(0.025)}" fill="#fff"/>`,
-        brow: `<path d="M${n(m * 0.165)} ${n(-0.292)}Q${n(m * 0.215)} ${n(-0.332)} ${n(m * 0.268)} ${n(-0.278)}" fill="none" stroke="${INK}" stroke-width="${n(0.034)}" stroke-linecap="round"/>`,
-        cheek: `<ellipse cx="${n(m * 0.375)}" cy="${n(0.225)}" rx="${n(0.078)}" ry="${n(0.052)}" fill="#ff7f9e" opacity=".85"/>`,
-      };
-    };
-    const [l, r] = [side(-1), side(1)];
-    return `<g transform="translate(${cx} ${cy})">${l.cheek}${r.cheek}${l.brow}${r.brow}<g class="blink">${l.eye}${r.eye}</g>` +
-      `<path d="M${n(-0.066)} ${n(0.095)}Q${n(-0.05)} ${n(0.168)} 0 ${n(0.168)}Q${n(0.05)} ${n(0.168)} ${n(0.066)} ${n(0.095)}" fill="none" stroke="${INK}" stroke-width="${n(0.04)}" stroke-linecap="round"/></g>`;
-  }
-
-  // The mascot: a pink flower with a yellow ring around a small sweet face.
-  // The eyes blink and the leaves wave a little (see .blink and .hug in style.css).
+  // The mascot: a pink flower with a yellow middle, drawn like the chips (rim and wash in the game's own pink, yellow
+  // and green) and wearing the same face as the chips and dice. The eyes blink and the leaves wave a little
+  // (see .blink and .hug in style.css).
   function hero() {
-    const pal = { edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' };
+    const [rose, butter, mint] = ['rose', 'butter', 'mint'].map((id) => COLORS.find((c) => c.id === id));
     const cx = 100, cy = 92;
-    const petals = `<path d="${blob(cx, cy, 82, 21, 'flower', 0.075)}" fill="${pal.edge}"/>` +
-      `<path d="${blob(cx + 1.5, cy - 1, 73, 22, 'flower', 0.075)}" fill="${pal.fill}"/>` +
-      `<path d="${blob(cx, cy, 58, 23, 'flower', 0.05)}" fill="${pal.light}" opacity=".55"/>` +
-      `<path d="${blob(cx, cy, 50, 24, 'circle', 0.04)}" fill="#fff3f7" opacity=".6"/>`;
-    const ring = `<path d="${blob(cx, cy + 1, 41, 31, 'circle', 0.018)}" fill="#f8cd63"/>` +
-      `<path d="${blob(cx + 0.5, cy + 1, 35.5, 32, 'circle', 0.014)}" fill="#fff4d6"/>`;
-    const leaf = (x, y, rot) => `<ellipse cx="${x}" cy="${y}" rx="17" ry="9.5" fill="#bcdcc0" transform="rotate(${rot} ${x} ${y})"/>`;
+    const leaf = (x, y, rot) => `<ellipse cx="${x}" cy="${y}" rx="17" ry="9.5" fill="${mint.fill}" stroke="${mint.edge}" stroke-width="2.5" transform="rotate(${rot} ${x} ${y})"/>`;
     return svg(200,
-      `<path d="M101 150C97 168 104 178 100 196" fill="none" stroke="#93bd9c" stroke-width="10" stroke-linecap="round"/>` +
+      `<path d="M101 150C97 168 104 178 100 196" fill="none" stroke="${mint.edge}" stroke-width="9" stroke-linecap="round"/>` +
       `<g class="hug">${leaf(79, 180, 18)}${leaf(122, 180, -18)}</g>` +
-      petals + ring + sweetFace(cx + 0.5, cy + 2.5, 52));
+      wash(cx, cy, 82, rose, 21, 'flower') + wash(cx, cy + 1, 40, butter, 31) + face('smile', cx, cy + 2, 38, INK, true));
   }
 
   // One petal of the curtain that closes and blooms open between the menu and a game. Its tip sits at the bottom.

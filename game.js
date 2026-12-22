@@ -147,6 +147,24 @@ function openMenu() {
 
 /* ---------- Account ---------- */
 
+// Shrinks the menu a step at a time (see #menu.fit1-3 in style.css) until everything shows without scrolling.
+function fitMenu() {
+  const menu = $('#menu');
+  if (menu.hidden) return;
+  menu.classList.remove('fit1', 'fit2', 'fit3');
+  for (const step of ['fit1', 'fit2', 'fit3']) {
+    if (menu.scrollHeight <= menu.clientHeight + 1) break;
+    menu.classList.add(step);
+  }
+}
+let fitting = 0;
+const fitSoon = () => { cancelAnimationFrame(fitting); fitting = requestAnimationFrame(fitMenu); };
+addEventListener('resize', fitSoon);
+// Buttons that come and go (Continue, Rejoin, the account chips, more player names) change what has to fit.
+new MutationObserver(fitSoon).observe(document.querySelector('#menu'), { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+document.fonts?.ready.then(fitSoon);
+fitSoon();
+
 function renderAccountBar() {
   const bar = $('#account-bar');
   if (Account.signedIn) {
@@ -157,9 +175,9 @@ function renderAccountBar() {
     who.onclick = openMe;
     purse.onclick = broke ? () => openPurse() : openMe;
   } else {
-    bar.innerHTML = `<button class="chip who">${Art.buddy(BUDDIES[0])}<span>Sign in</span></button>`;
-    bar.querySelector('button').onclick = () => withAccount(openMenu);
+    bar.innerHTML = ''; // a local game needs no account; Online asks for one
   }
+  bar.hidden = !Account.signedIn;
 }
 
 // Online play needs an account, so this asks for one first if the phone isn't signed in.
@@ -550,12 +568,13 @@ function settle() {
   const name = `<b>${online && isMine() ? 'You' : who}</b>`;
   const color = DICE_FACES.find((f) => f.id === game.pending);
   if (color) {
-    say(isMine() ? `Find a ${color.name} chip!` : `${who} is finding a ${color.name} chip`, faceOf(p), pic(isMine() ? 'find' : 'wait', 'look'), chipOf(color, isMine() ? 'wanted' : ''));
+    // The bar shows only whose turn it is; the dice already shows the colour to find.
+    say(isMine() ? `Find a ${color.name} chip!` : `${who} is finding a ${color.name} chip`, name);
   } else {
     const text = online && isMine() ? (game.again ? 'You get to roll again!' : 'Your turn, tap the dice!')
       : online ? (game.again ? `${who} rolls again` : `It's ${who}'s turn`)
         : game.again ? `${who}, roll again!` : `${who}, tap the dice!`;
-    say(text, faceOf(p), name, isMine() ? pic('hand', 'tap') : pic('wait', 'look'));
+    say(text, name);
   }
   watchTurn();
 }
@@ -725,7 +744,6 @@ async function showPick(a, before, me) {
   if (chip.color === before.pending) {
     say(`Yay! One point for ${safe(who.name)}`, faceOf(who), '<b class="yay">+1</b>', chipOf(color, 'got'));
     el.classList.add('match');
-    burst(el, color.id === 'mint' ? '#7fd08a' : undefined);
     bloom(a.i, color);
     await wait(750);
     if (me !== session) return;
@@ -760,16 +778,6 @@ function plop() {
   }).join('') + piece(0, 0, 27, 0, 0, true);
   $('#chips').append(box);
   setTimeout(() => box.remove(), 1700);
-}
-
-function burst(el, fill) {
-  const box = document.createElement('div');
-  box.className = 'burst';
-  box.innerHTML = Array.from({ length: 8 }, (_, i) => {
-    const a = (i / 8) * Math.PI * 2;
-    return `<span style="--x:${Math.cos(a) * 62}px;--y:${Math.sin(a) * 62}px">${Art.svg(24, Art.sparkle(12, 12, 1, fill))}</span>`;
-  }).join('');
-  el.append(box);
 }
 
 // A ring of flowers opens around the scored chip, or clovers for green.
@@ -1434,14 +1442,13 @@ function howArt(kind) {
   const [pink, yellow, green, , purple] = COLORS;
   const die = (f, withFace) => `<span class="mini-face" style="background:${f.fill};border-color:${f.edge}">${withFace ? Art.svg(100, Art.face(f.face, 50, 50, 56)) : ''}</span>`;
   const chip = (c, seed) => `<span class="mini-chip"><span class="mini-side back">${Art.chipBack(seed)}</span><span class="mini-side front">${Art.chipFront(c, seed + 1, false)}</span></span>`;
-  const star = (cls) => `<span class="mini-star ${cls}">${Art.svg(24, Art.sparkle(12, 12, 1))}</span>`;
   switch (kind) {
     case 'roll': return `<span class="mini-dice">${die(pink, true)}${die(green, true)}${die(yellow, true)}</span>`;
-    case 'match': return `<span class="mini-tag">${die(green)}</span>${chip(green, 70)}${star('s1')}${star('s2')}<b class="plus">+1</b>`;
+    case 'match': return `<span class="mini-tag">${die(green)}</span>${chip(green, 70)}<b class="plus">+1</b>`;
     case 'miss': return `<span class="mini-tag">${die(green)}</span>${chip(purple, 80)}<span class="mini-think">${pic('think')}</span>`;
     case 'black': return `<span class="mini-dice still">${die(BLACK)}</span><span class="mini-poop">${Art.poop()}</span>`;
-    case 'win': return `<span class="mini-winner">${pic('trophy')}</span>${star('s1')}${star('s2')}${star('s3')}`;
-    default: return `<span class="mini-treasure">${pic('treasure')}</span>${star('s1')}${star('s2')}`;
+    case 'win': return `<span class="mini-winner">${pic('trophy')}</span>`;
+    default: return `<span class="mini-treasure">${pic('treasure')}</span>`;
   }
 }
 
