@@ -483,7 +483,7 @@ function startBoard() {
   renderPlayers();
   renderChips();
   chain = show('game'); // the first move waits until the board is in view
-  if (online && game.bet) Account.stake(game.id, game.bet).catch(() => {});
+  if (online && game.bet) stakeAgreed();
   if (game.pending) spinTo(DICE_FACES.find((f) => f.id === game.pending));
   settle();
 }
@@ -494,7 +494,7 @@ function renderPlayers() {
   box.innerHTML = game.players.map((p, i) => `
     <div class="player${p.left ? ' left' : ''}" data-i="${i}" role="group" aria-label="${safe(p.name)}${p.left ? ', left the game' : ''}">
       ${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}
-      <b class="score">${p.score}</b>
+      <b class="score">${Number(p.score) || 0}</b>
       <span class="pname"></span>
     </div>`).join('');
   box.querySelectorAll('.pname').forEach((el, i) => { el.textContent = game.players[i].name; });
@@ -527,8 +527,8 @@ function say(text, ...art) { $('#bubble').innerHTML = `${sr(text)}<span class="t
 const faceOf = (p) => `<span class="talk-who">${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}</span>`;
 const chipOf = (c, cls = '') => `<span class="talk-chip ${cls}">${Art.chipFront(c, 90, false)}</span>`;
 const dieOf = (f, cls = '') => `<span class="talk-die ${cls}"><span class="mini-face" style="background:${f.fill};border-color:${f.edge}"></span></span>`;
-const money = (n) => `<span class="money">${Art.coin()}${String(n).replace(/\B(?=(\d{3})+$)/g, "'")}</span>`;
-const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const money = (n) => `<span class="money">${Art.coin()}${String(Math.max(0, Math.trunc(Number(n)) || 0)).replace(/\B(?=(\d{3})+$)/g, "'")}</span>`;
+const safe = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const current = () => game.players[game.turn];
 const isMine = () => !online || current().id === online.me;
 // Online, a game also ends when everyone else has left.
@@ -607,6 +607,8 @@ function act(a) {
   const next = applyAction(game, a);
   if (online) {
     online.seq++;
+    online.before = online.game ?? game;
+    online.heardAt = Date.now();
     online.game = next;
     online.room.state(roomMessage(a, next));
   } else {
@@ -829,7 +831,7 @@ function finish() {
   $('#ranking').innerHTML = '';
   [...game.players].sort((a, b) => b.score - a.score).forEach((p) => {
     const li = document.createElement('li');
-    li.innerHTML = `${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}<span></span><b>${p.score}</b>`;
+    li.innerHTML = `${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}<span></span><b>${Number(p.score) || 0}</b>`;
     li.querySelector('span').textContent = p.name;
     li.classList.toggle('left', !!p.left);
     if (p.left) li.insertAdjacentHTML('beforeend', sr(' (left)'));
@@ -859,11 +861,23 @@ async function settleBet(winners) {
   line.hidden = !online || !game.bet;
   if (line.hidden) return;
   line.textContent = 'Counting the bets…';
-  const { id, bet, players } = game;
-  const report = () => Account.settle(id, bet, players.map((p) => p.id), winners.map((p) => p.id));
+  const { id } = game;
+  if (online.unchecked === id) {
+    line.textContent = 'Your coins are counted when the others finish.';
+    setTimeout(() => Account.refresh().then(() => { if (online?.counted === id) tellBalance(); }).catch(() => {}), 70000);
+    return;
+  }
+  const report = () => Account.settle(id, winners.map((p) => p.id));
   try {
-    await Account.stake(id, bet).catch(() => {}); // in case the first try never got through
-    const { delta } = await report().catch(async () => { await wait(1500); return report(); });
+    await stakeAgreed(true); // in case the first try never got through
+    // The server pays once two phones agree, or after a minute if nobody else reports (they left).
+    let got = await report().catch(async () => { await wait(1500); return report(); });
+    for (let i = 0; got.pending && i < 40; i++) {
+      await wait(4000);
+      got = await report().catch(() => got);
+    }
+    if (got.pending) throw new Error('no result yet');
+    const { delta } = got;
     await Account.refresh().catch(() => {});
     if (online?.counted === id) tellBalance();
     if (game.id !== id) return;
@@ -890,6 +904,109 @@ store.set(DEVICE_KEY, device);
 const seat = () => ({ id: Account.id, name: Account.name, balance: Account.balance, device });
 const canPay = (p) => p.balance >= MIN_BET;
 
+// Bets only what this phone agreed to in the lobby, and each game only once.
+function stakeAgreed(again = false) {
+  const o = online;
+  if (!o || !game?.bet || !game.id) return Promise.resolve();
+  const ok = game.bet === o.agreed && game.players.some((p) => p.id === o.me);
+  if (!ok || (o.staked.has(game.id) && !again)) return Promise.resolve();
+  o.staked.add(game.id);
+  return Account.stake(game.id, game.bet).catch(() => {});
+}
+
+// Room messages come from other phones, so nothing in them is used until it has the right shape.
+const ID = /^[a-z0-9_-]{3,10}$/;
+const PLAYER_NAME = /^[A-Za-z0-9_-]{3,10}$/;
+const CHIPS = COLORS.length * CHIPS_PER_COLOR;
+const isInt = (n, lo, hi) => Number.isSafeInteger(n) && n >= lo && n <= hi;
+const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+const okBet = (b) => isInt(b, MIN_BET, 1e9) && b % BET_STEP === 0;
+const okDevice = (d) => d === undefined || (typeof d === 'string' && d.length <= 64);
+const okSeat = (p) => isObj(p) && ID.test(p.id) && PLAYER_NAME.test(p.name) && p.name.toLowerCase() === p.id && isInt(p.balance, 0, 1e12) && okDevice(p.device);
+const gone = (g) => g.chips.filter((c) => c.gone).length;
+
+function okGame(g) {
+  if (!isObj(g) || typeof g.id !== 'string' || !/^[a-z0-9]{8,32}$/.test(g.id) || !okBet(g.bet)) return false;
+  const ps = g.players;
+  if (!Array.isArray(ps) || ps.length < 2 || ps.length > MAX_PLAYERS) return false;
+  if (!ps.every((p) => isObj(p) && ID.test(p.id) && PLAYER_NAME.test(p.name) && isInt(p.buddy, 0, BUDDIES.length - 1) && isInt(p.score, 0, CHIPS)
+    && (p.left === undefined || typeof p.left === 'boolean') && (p.skips === undefined || isInt(p.skips, 0, 1e6)))) return false;
+  if (new Set(ps.map((p) => p.id)).size !== ps.length) return false;
+  if (!Array.isArray(g.chips) || g.chips.length !== CHIPS || !g.chips.every((c) => isObj(c) && COLORS.some((k) => k.id === c.color) && typeof c.gone === 'boolean')) return false;
+  if (COLORS.some((k) => g.chips.filter((c) => c.color === k.id).length !== CHIPS_PER_COLOR)) return false;
+  if (!isInt(g.turn, 0, ps.length - 1) || typeof g.again !== 'boolean') return false;
+  if (g.pending !== null && !COLORS.some((k) => k.id === g.pending)) return false;
+  return ps.reduce((n, p) => n + p.score, 0) === gone(g); // every point is a chip taken off the board
+}
+
+function okAct(a, g) {
+  if (a === null || a === undefined) return true;
+  if (!isObj(a) || !g) return false;
+  if (a.t === 'roll') return DICE_FACES.some((f) => f.id === a.face);
+  if (a.t === 'pick') return isInt(a.i, 0, CHIPS - 1);
+  if (a.t === 'leave' || a.t === 'skip') return isInt(a.who, 0, g.players.length - 1);
+  return false;
+}
+
+function roomShape(m) {
+  if (!isObj(m) || !isInt(m.seq, 1, 1e12) || !['lobby', 'play', 'closed'].includes(m.status)) return false;
+  if (typeof m.host !== 'string' || !ID.test(m.host) || typeof m.by !== 'string' || !(m.by === '' || ID.test(m.by))) return false;
+  if (!Array.isArray(m.lobby) || m.lobby.length > MAX_PLAYERS || !m.lobby.every(okSeat) || new Set(m.lobby.map((p) => p.id)).size !== m.lobby.length) return false;
+  if (!okBet(m.bet)) return false;
+  if (m.status === 'play' ? !okGame(m.game) : !(m.game === null || m.game === undefined || okGame(m.game))) return false;
+  return okAct(m.act, m.game);
+}
+
+const askShape = (m) => isObj(m) && Number.isSafeInteger(m.at) && Math.abs(Date.now() - m.at) < 86400000
+  && (m.t === 'leave' ? ID.test(m.id) : m.t === 'join' && okSeat(m));
+
+// Same players, same board, and nothing taken back: what any later state of the same game looks like.
+function sameGame(a, b) {
+  return a.id === b.id && a.bet === b.bet && a.players.length === b.players.length
+    && a.players.every((p, i) => { const q = b.players[i]; return q.id === p.id && q.name === p.name && q.buddy === p.buddy && q.score >= p.score && (!p.left || q.left); })
+    && a.chips.every((c, i) => b.chips[i].color === c.color && (!c.gone || b.chips[i].gone));
+}
+
+// A phone only follows the rules: the host runs the lobby and starts games, a move comes from the player whose
+// turn it is and gives exactly what the rules give, a goodbye comes from whoever leaves, and only a player
+// who hasn't moved for a long time is skipped.
+// A game this phone took without seeing every step (on joining, or after a gap) could have been made up by
+// another phone, so this phone never reports a result for it: then the server can only pay if this player won.
+function trusted(m, o) {
+  const unchecked = () => { if (m.status === 'play') o.unchecked = m.game.id; return true; };
+  if (o.status === 'joining') return m.status === 'play' || m.by === m.host ? unchecked() : false; // nothing to compare with yet
+  if (m.seq > o.seq + 1000) return false; // a jump this big would freeze the room
+  const oldHost = o.game?.players.find((p) => p.id === o.host);
+  const hostLeft = m.status === 'play' && m.game.players.some((p) => p.id === o.host && p.left) && !oldHost?.left;
+  if (m.host !== o.host && !(hostLeft && m.game.players.some((p) => p.id === m.host && !p.left))) return false;
+  if (m.status !== 'play') return m.by === o.host;
+  const prev = o.game;
+  if (!prev || prev.id !== m.game.id) {
+    // A new game: from the host, from scratch, with players from the lobby.
+    const fresh = m.game.players.every((p) => p.score === 0 && !p.left && !p.skips) && gone(m.game) === 0 && m.game.turn === 0 && m.game.pending === null;
+    if (m.by === o.host && fresh && m.game.players.every((p) => o.lobby.some((l) => l.id === p.id)) && !m.act) return true;
+    // A game that started while this phone was away: taken unchecked, just after (re)connecting.
+    return m.seq > o.seq + 1 && Date.now() - (o.freshAt ?? 0) < 15000 && unchecked();
+  }
+  if (!sameGame(prev, m.game)) return false;
+  // Two phones can send the same number at once (see beats): the one that wins is checked against the state before.
+  const from = m.seq === o.seq ? o.before : m.seq === o.seq + 1 ? prev : null;
+  // After a gap the steps in between can't be checked, so a gap is only taken just after (re)connecting.
+  if (!from) return Date.now() - (o.freshAt ?? 0) < 15000 && unchecked();
+  if (!m.act || from.id !== m.game.id) return false;
+  return legalMove(from, m, o);
+}
+
+function legalMove(prev, m, o) {
+  const a = m.act;
+  const turn = prev.players[prev.turn];
+  if (a.t === 'roll' && (m.by !== turn.id || prev.pending !== null)) return false;
+  if (a.t === 'pick' && (m.by !== turn.id || prev.pending === null || prev.chips[a.i].gone)) return false;
+  if (a.t === 'leave' && m.by !== prev.players[a.who].id) return false;
+  if (a.t === 'skip' && (a.who !== prev.turn || m.by === turn.id || Date.now() - (o.heardAt ?? 0) < (turn.skips ? AWAY_AGAIN_MS : AWAY_MS) - 5000)) return false;
+  return JSON.stringify(applyAction(prev, a)) === JSON.stringify(m.game);
+}
+
 function roomMessage(a = null, g = game, o = online) {
   const { seq, status, host, lobby, bet, me } = o;
   Object.assign(o, { act: a, by: me });
@@ -909,7 +1026,7 @@ function beats(msg, o) {
 function tellBalance() {
   const mine = online.lobby.find((p) => p.id === online.me);
   if (!mine || !Account.signedIn) return;
-  if (online.host !== online.me) return online.room?.ask({ t: 'join', ...seat() });
+  if (online.host !== online.me) return online.room?.ask({ t: 'join', ...seat(), at: Date.now() });
   if (mine.balance === Account.balance) return;
   mine.balance = Account.balance;
   online.bet = Math.min(online.bet, maxBet());
@@ -957,14 +1074,14 @@ function failJoin(message, { keep = false } = {}) {
   openOnline(code, message);
 }
 
-async function connectRoom(code) {
-  online = { code, me: Account.id, host: null, seq: 0, status: 'joining', lobby: [], bet: MIN_BET, room: null };
+async function connectRoom(code, secret, sig) {
+  online = { code, secret, me: Account.id, host: null, seq: 0, status: 'joining', lobby: [], bet: MIN_BET, room: null, staked: new Set() };
   const mine = online;
-  const room = await Net.open(code, {
-    onStatus: (up) => { mine.up = up; if (online === mine) showNet(up); },
+  const room = await Net.open(secret, {
+    onStatus: (up) => { mine.up = up; if (up) mine.freshAt = Date.now(); if (online === mine) showNet(up); },
     onState: (msg) => { if (online === mine) onRoomState(msg); else mine.leaving?.(msg); },
     onAsk: (msg) => { if (online === mine) onRoomAsk(msg); },
-  });
+  }, sig);
   if (online !== mine) room.close();
   else online.room = room;
   return online === mine;
@@ -981,14 +1098,18 @@ async function createRoom() {
   if (!enoughMoney()) return openPurse();
   setOnlineBusy(true);
   try {
-    const code = makeCode();
-    if (!await connectRoom(code)) return;
-    Object.assign(online, { host: online.me, status: 'lobby', seq: 1, lobby: [seat()] });
+    let code = '';
+    const sig = await Net.signer(null, () => Account.roomKeys(code));
+    const made = await Account.openRoom(sig.pub);
+    code = made.code;
+    sig.keep(`${Account.id}:${code}`);
+    if (!await connectRoom(code, made.secret, sig)) return;
+    Object.assign(online, { host: online.me, status: 'lobby', seq: 1, lobby: [seat()], agreed: MIN_BET, heardAt: Date.now() });
     online.room.state(roomMessage());
     store.set(ROOM_KEY, { code });
     renderLobby();
-  } catch {
-    failJoin("Couldn't connect. Check your internet and try again.");
+  } catch (e) {
+    failJoin(e.status ? e.message : "Couldn't connect. Check your internet and try again.");
   }
 }
 
@@ -1002,12 +1123,17 @@ async function joinRoom(code = cleanCode($('#join-code').value)) {
   setOnlineBusy(true);
   $('#online-error').textContent = 'Looking for the room…';
   try {
-    if (!await connectRoom(code)) return;
+    // Every visit gets a fresh signing key, which the server writes down for the others to check.
+    const sig = await Net.signer(`${Account.id}:${code}`, () => Account.roomKeys(code));
+    const { secret } = await Account.joinRoom(code, sig.pub);
+    sig.keep(`${Account.id}:${code}`);
+    if (!await connectRoom(code, secret, sig)) return;
     online.joinTimeout = setTimeout(() => {
       if (online?.status === 'joining') failJoin("We couldn't find that room. Check the code.");
     }, 9000);
-  } catch {
-    failJoin("Couldn't connect. Check your internet and try again.", { keep: true });
+  } catch (e) {
+    if (e.status === 404) return failJoin(e.message);
+    failJoin(e.status ? e.message : "Couldn't connect. Check your internet and try again.", { keep: !e.status });
   }
 }
 
@@ -1022,14 +1148,19 @@ function rejoinRoom() {
 
 function askToJoin() {
   if (online.joining) return;
-  const ask = () => online?.room?.ask({ t: 'join', ...seat() });
+  const ask = () => online?.room?.ask({ t: 'join', ...seat(), at: Date.now() });
   ask();
   // The host may be away for a moment sharing the code, and asks aren't stored, so keep asking.
   online.joining = setInterval(ask, 1500);
 }
 
 function onRoomAsk(msg) {
-  if (online.host !== online.me) return;
+  if (online.host !== online.me || !askShape(msg)) return;
+  // Each player's asks count only when newer than the last one the host took, so an old one can't be sent again
+  // to put someone in or out of the lobby.
+  online.askAt ??= new Map();
+  if (msg.at <= (online.askAt.get(msg.id) ?? 0)) return;
+  online.askAt.set(msg.id, msg.at);
   const inLobby = online.status === 'lobby';
   const known = online.lobby.find((p) => p.id === msg.id);
   if (msg.t === 'join' && known) {
@@ -1053,11 +1184,17 @@ function onRoomAsk(msg) {
 }
 
 function onRoomState(msg) {
+  if (!roomShape(msg)) return;
   if (msg.seq <= online.seq && online.status !== 'joining' && !beats(msg, online)) return;
+  if (!trusted(msg, online)) return console.warn('Ignored a room message that breaks the rules.');
   const firstLook = online.status === 'joining';
   const next = msg.seq === online.seq + 1;
   const wasPlaying = online.status === 'play';
-  Object.assign(online, { seq: msg.seq, status: msg.status, host: msg.host, lobby: msg.lobby, bet: msg.bet, game: msg.game, act: msg.act, by: msg.by });
+  // A move seen live restarts the clock for skipping; a state caught up on after a gap doesn't.
+  const live = !firstLook && msg.seq === online.seq + 1;
+  const before = msg.seq === online.seq ? online.before : online.game;
+  Object.assign(online, { seq: msg.seq, status: msg.status, host: msg.host, lobby: msg.lobby, bet: msg.bet, game: msg.game, act: msg.act, by: msg.by, before, heardAt: live ? Date.now() : firstLook ? 0 : online.heardAt });
+  if (msg.status === 'lobby') online.agreed = msg.bet; // the bet this player saw, and the only one their phone will bet
   clearTimeout(online.joinTimeout);
 
   if (msg.status === 'closed') {
@@ -1124,6 +1261,7 @@ function changeBet(by) {
   const bet = online.bet + by;
   if (online.host !== online.me || bet < MIN_BET || bet > maxBet()) return;
   online.bet = bet;
+  online.agreed = bet;
   renderLobby();
   // Quick taps go out as one message; the relay stops delivering when it gets too many.
   const mine = online;
@@ -1173,7 +1311,8 @@ function renderLobby() {
 
 // Straight into the next round if everyone is still there and can pay the same bet. Otherwise back to the lobby first.
 function playAgainOnline() {
-  if (online.lobby.length > 1 && online.lobby.every((p) => p.balance >= online.bet)) return startRoomGame();
+  // Straight into the next game only when the bet is the one everyone agreed to; a changed bet goes through the lobby.
+  if (online.lobby.length > 1 && online.bet === online.agreed && online.lobby.every((p) => p.balance >= online.bet)) return startRoomGame();
   online.status = 'lobby';
   online.bet = Math.min(online.bet, maxBet());
   online.seq++;
@@ -1181,10 +1320,32 @@ function playAgainOnline() {
   renderLobby();
 }
 
-function startRoomGame() {
-  online.lobby = online.lobby.filter(canPay);
-  const players = online.lobby.map((p, i) => ({ id: p.id, name: p.name, buddy: i, score: 0 }));
-  game = { id: makeCode().toLowerCase() + Date.now().toString(36), bet: online.bet, players, chips: dealChips(), turn: 0, pending: null, again: false };
+// The server writes down who plays and for how much first, so nobody else can bet on the game or change the bet.
+async function startRoomGame() {
+  const mine = online;
+  if (mine.starting) return;
+  mine.starting = true;
+  $('#start-room').disabled = true;
+  const lobby = mine.lobby.filter(canPay);
+  const players = lobby.map((p, i) => ({ id: p.id, name: p.name, buddy: i, score: 0 }));
+  const next = { id: makeCode().toLowerCase() + Date.now().toString(36), bet: mine.bet, players, chips: dealChips(), turn: 0, pending: null, again: false };
+  try {
+    await Account.startGame(mine.code, next.id, next.bet, players.map((p) => p.id));
+  } catch (e) {
+    mine.starting = false;
+    if (online !== mine) return;
+    renderLobby();
+    $('#lobby-wait').hidden = false;
+    $('#lobby-wait').textContent = e.status === 400 ? 'Someone in this room is not who they say. Open a new room.' : e.message;
+    if (!$('#end-sheet').hidden) $('#bet-result').textContent = e.message;
+    return;
+  }
+  mine.starting = false;
+  if (online !== mine || mine.status === 'closed') return;
+  online.lobby = lobby;
+  game = next;
+  online.agreed = next.bet;
+  online.heardAt = Date.now();
   online.status = 'play';
   online.seq++;
   online.game = game;
@@ -1206,6 +1367,7 @@ function leaveGame() {
   let tries = 0;
   const done = () => { mine.leaving = null; setTimeout(() => mine.room?.close(), 400); };
   mine.leaving = (msg) => {
+    if (!roomShape(msg) || !trusted(msg, mine)) return;
     if (msg.seq > mine.seq || beats(msg, mine)) Object.assign(mine, { seq: msg.seq, status: msg.status, host: msg.host, lobby: msg.lobby, bet: msg.bet, game: msg.game, act: msg.act, by: msg.by });
   };
   const send = () => {
@@ -1220,6 +1382,11 @@ function leaveGame() {
     mine.seq++;
     mine.game = next;
     mine.room.state(roomMessage(a, next, mine));
+    // Leaving gives up the bet. Saying so to the server lets the others be paid as soon as they finish.
+    if (next.bet && !mine.reported) {
+      mine.reported = true;
+      Account.forfeit(next.id).catch(() => {});
+    }
     setTimeout(send, 2000);
   };
   setTimeout(send, 600);
@@ -1228,7 +1395,7 @@ function leaveGame() {
 async function shareRoom() {
   // Inside the iPhone app the page isn't on the web, so invites point to the website.
   const home = location.protocol === 'https:' ? `${location.origin}${location.pathname}` : Config.site;
-  const url = `${home}?room=${online.code}`;
+  const url = `${home}#room=${online.code}`; // after #, so it never reaches a server or a link preview
   const text = `Play Memory Chiess with me! Room code: ${online.code}`;
   try {
     if (navigator.share) await navigator.share({ title: 'Memory Chiess', text, url });
@@ -1249,7 +1416,7 @@ function leaveLobby() {
     online.seq++;
     online.room.state(roomMessage());
   } else {
-    online.room.ask({ t: 'leave', id: online.me });
+    online.room.ask({ t: 'leave', id: online.me, at: Date.now() });
   }
   const left = online;
   // Give the goodbye a moment to go out before the connection closes.
@@ -1375,7 +1542,7 @@ function init() {
   openMenu();
   const back = SignIn.resume();
   if (back) finishSignIn(back);
-  const invite = cleanCode(new URLSearchParams(location.search).get('room') || '');
+  const invite = cleanCode(new URLSearchParams(location.hash.slice(1)).get('room') || new URLSearchParams(location.search).get('room') || '');
   if (invite) {
     history.replaceState(null, '', location.pathname);
     openOnline(invite);

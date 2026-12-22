@@ -3,7 +3,7 @@
 import { cpSync, rmSync, mkdirSync } from 'fs';
 const root = new URL('../', import.meta.url).pathname;
 const out = new URL('www/', import.meta.url).pathname;
-const files = ['index.html', 'style.css', 'config.js', 'drawings.js', 'art.js', 'stage.js', 'net.js', 'account.js', 'signin.js', 'game.js', 'manifest.webmanifest', 'privacy.html', 'icons', 'pics', 'vendor'];
+const files = ['index.html', 'style.css', 'config.js', 'drawings.js', 'art.js', 'stage.js', 'net.js', 'account.js', 'signin.js', 'game.js', 'manifest.webmanifest', 'privacy.html', 'privacy.js', 'icons', 'pics', 'vendor'];
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
 for (const f of files) cpSync(root + f, out + f, { recursive: true });

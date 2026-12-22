@@ -57,7 +57,12 @@ const Account = (() => {
       return got;
     },
     emailCode: (email) => call('emailCode', { email }),
-    signOut() { remember(null); },
+    // Ends the sign-in on the server too, so a copy of the token stops working. Leaves at once either way.
+    signOut() {
+      const token = me?.token;
+      remember(null);
+      if (token) fetch(Config.api, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ action: 'signout' }), keepalive: true }).catch(() => {});
+    },
     async remove(confirm) { await call('delete', confirm); remember(null); },
     // A watched ad is written down before it is reported, so a lost connection can't lose it.
     get adWaiting() { return !!me?.pendingAd; },
@@ -73,6 +78,12 @@ const Account = (() => {
     },
     async refresh() { if (me) await update('me'); },
     stake: (game, bet) => call('stake', { game, bet }),
-    settle: (game, bet, players, winners) => call('settle', { game, bet, players, winners }),
+    settle: (game, winners) => call('settle', { game, winners }),
+    forfeit: (game) => call('settle', { game, forfeit: true }),
+    // Rooms: the server makes the code and keeps the secret that encrypts the room.
+    openRoom: (key) => call('room', { op: 'open', key }),
+    joinRoom: (code, key) => call('room', { op: 'join', code, key }),
+    roomKeys: (code) => call('room', { op: 'keys', code }).then((r) => r.keys),
+    startGame: (code, game, bet, players) => call('room', { op: 'start', code, game, bet, players }),
   };
 })();
