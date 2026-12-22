@@ -4,7 +4,7 @@ const Config = {
   api: 'https://memory-chiess-accounts.vercel.app/api/account',
   site: 'https://marlonsteiner.github.io/memory-chiess/',
   appStore: '', // the App Store link, once the app is live
-  support: '', // the email address players can write to (ad reports, deleting an account without the password)
+  support: 'contact@flowton.io', // the email address players can write to (ad reports, deleting an account without the password)
   googleWeb: '', // Google Cloud, OAuth client of type "Web application"
   googleIos: '', // Google Cloud, OAuth client of type "iOS"
   appleWeb: '', // Apple Developer, a Services ID
