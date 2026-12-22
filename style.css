@@ -42,12 +42,15 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: clamp(8px, 2dvh, 18px);
+  --gap: clamp(8px, 2dvh, 18px);
+  gap: var(--gap);
   overflow-y: auto;
 }
-.stack > :first-child { margin-top: auto; }
-.stack > :last-child { margin-bottom: auto; }
+.stack > * { flex-shrink: 0; }
+/* Centres the screen, but keeps the top reachable when it has to scroll. */
+.stack::before, .stack::after { content: ""; flex: 1 0 0; }
+.stack::before { margin-bottom: calc(var(--gap) * -1); }
+.stack::after { margin-top: calc(var(--gap) * -1); }
 #hero { width: clamp(84px, 17dvh, 240px); aspect-ratio: 1; flex: none; animation: sway 4s ease-in-out infinite; transform-origin: 50% 95%; }
 h1 {
   font-size: clamp(38px, 8dvh, 76px);
@@ -69,13 +72,17 @@ h1 br { display: block; }
 .label { font-weight: 700; text-align: center; margin-bottom: 10px; }
 .count { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .count button {
-  height: 50px;
-  font-size: 24px;
-  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 54px;
   border-radius: 18px;
   background: #ffe9f0;
   color: var(--rose);
 }
+.count svg { flex: none; width: 27px; height: 27px; margin: 0 -1.5px; transition: scale .2s; }
+.count button:not(.on) svg { opacity: .8; }
+.count button.on svg { scale: 1.1; }
 .count button.on { background: var(--rose-btn); color: #fff; box-shadow: 0 3px 0 var(--rose-edge); }
 #names { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .name { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -114,6 +121,61 @@ h1 br { display: block; }
 .card .btn.soft { background: #ffe0ea; } /* cream on the cream sheet would vanish */
 .btn:disabled { opacity: .55; }
 .link { flex: none; min-height: 44px; padding: 0 16px; font-size: 17px; font-weight: 700; color: var(--rose); }
+
+/* ---------- Pictures instead of words ---------- */
+
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pic { display: block; flex: none; width: 1.7em; height: 1.7em; object-fit: contain; pointer-events: none; }
+.with-pic { position: relative; display: flex; align-items: center; justify-content: center; gap: .45em; }
+.hero-pic { width: clamp(96px, 19dvh, 200px); height: clamp(96px, 19dvh, 200px); animation: float 3.6s ease-in-out infinite; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: min(100%, 400px); flex: none; }
+.tile {
+  position: relative;
+  flex: none;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 12px 8px 10px;
+  font-size: 23px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--rose-btn);
+  border-radius: 30px;
+  box-shadow: 0 6px 0 var(--rose-edge);
+  transition: transform .1s, box-shadow .1s;
+}
+.tile .pic { width: clamp(64px, 12.5dvh, 124px); height: clamp(64px, 12.5dvh, 124px); animation: float 3.2s ease-in-out infinite; }
+/* A cream patch, so pink pictures stand out on pink buttons. */
+.tile:not(.sky) .pic { background: radial-gradient(ellipse closest-side, #fff4f1 88%, transparent 90%); scale: 1.06; }
+.btn:not(.soft) > .pic { padding: 3px; background: #fff4f1; border-radius: 50%; width: 1.75em; height: 1.75em; }
+.tile.sky { color: #3a6f9d; background: #c9e6fb; box-shadow: 0 6px 0 #95c5e8; }
+.tile.sky .pic { animation-delay: -1.4s; }
+.tile:active { transform: translateY(5px); box-shadow: 0 1px 0 var(--rose-edge); }
+.tile.sky:active { box-shadow: 0 1px 0 #95c5e8; }
+.tile:disabled { opacity: .55; }
+.tile.wide { width: min(100%, 400px); }
+.round { flex: none; display: grid; place-items: center; width: 52px; height: 52px; color: var(--rose); background: var(--cream); border: 3px solid var(--pink-deep); border-radius: 50%; transition: transform .1s; }
+.round svg { width: 26px; height: 26px; }
+.round:active { transform: scale(.92); }
+.round:disabled { opacity: .55; }
+.round.big { width: 68px; height: 68px; }
+.round.big .pic { width: 46px; height: 46px; }
+.round.go { color: #fff; background: var(--rose-btn); border-color: var(--rose-btn); }
+.round.go svg { transform: scaleX(-1); }
+.join { display: flex; align-items: center; gap: 10px; }
+.join .pic { width: 50px; height: 50px; }
+.join .field { flex: 1; min-width: 0; padding: 0 4px; }
+.gift { display: flex; align-items: center; gap: 4px; font-size: 26px; font-weight: 800; color: var(--rose); }
+.gift i, .trade i, #bet-result i, #watch-ad i { font-style: normal; }
+.trade { display: inline-flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 800; }
+.trade .pic { width: 46px; height: 46px; }
+#watch-ad { display: flex; align-items: center; justify-content: center; gap: 4px; }
+#watch-ad .pic, #watch-ad .coin { width: 44px; height: 44px; margin-right: 8px; }
+#me-art { width: clamp(84px, 15dvh, 150px); aspect-ratio: 1; flex: none; animation: float 3.6s ease-in-out infinite; }
+.plus-coin { display: inline-flex; align-items: center; gap: 2px; font-size: 24px; }
+.plus-coin .coin { width: 28px; height: 28px; }
+@keyframes float { 50% { transform: translateY(-5px) rotate(2deg); } }
 
 /* ---------- Online rooms ---------- */
 
@@ -174,9 +236,12 @@ a.btn { display: grid; place-items: center; text-decoration: none; }
 a.link { display: inline-flex; align-items: center; text-decoration: none; }
 .link.small { min-height: 36px; font-size: 15px; opacity: .75; }
 #account-form .field + .label { margin-top: 12px; }
-.bet { display: grid; grid-template-columns: 52px 1fr 52px; align-items: center; gap: 8px; }
+.bets { display: flex; align-items: center; gap: 10px; }
+.bets > .pic { width: 74px; height: 74px; }
+.bets .bet { flex: 1; }
+.bet { display: grid; grid-template-columns: 46px 1fr 46px; align-items: center; gap: 4px; }
 .bet button {
-  height: 52px;
+  height: 46px;
   border-radius: 16px;
   background: var(--rose-btn);
   color: #fff;
@@ -186,8 +251,11 @@ a.link { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .bet button:disabled { opacity: .4; }
 .bet button[hidden] { display: none; }
-#bet-amount { grid-column: 2; display: grid; place-items: center; font-size: 24px; font-weight: 800; }
-#bet-result { font-size: 19px; font-weight: 800; }
+#bet-amount { grid-column: 2; display: grid; place-items: center; font-size: 21px; font-weight: 800; }
+#bet-result { font-size: 23px; font-weight: 800; }
+#bet-result:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 6px; }
+#bet-result .pic { width: 54px; height: 54px; }
+#lobby-wait .pic, #waiting-host .pic { width: 64px; height: 64px; margin: 0 auto; animation: float 3s ease-in-out infinite; }
 .hint { min-height: 1.3em; font-size: 17px; font-weight: 600; text-align: center; }
 label.label { display: block; }
 .field {
@@ -217,11 +285,15 @@ label.label { display: block; }
   -webkit-user-select: text;
   user-select: text;
 }
-#lobby-list { list-style: none; padding: 0; display: grid; gap: 6px; }
-#lobby-list li { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 8px; background: #ffe9f0; border-radius: 16px; font-size: 18px; font-weight: 700; }
-#lobby-list svg { width: 34px; height: 34px; flex: none; }
-#lobby-list small { margin-left: auto; flex: none; font-size: 14px; opacity: .75; }
-#lobby-list span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lobby-list { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#lobby-list li { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 0; min-height: 88px; padding: 8px; background: #ffe9f0; border: 3px solid transparent; border-radius: 20px; font-size: 17px; font-weight: 700; }
+#lobby-list li.me { border-color: var(--rose-btn); }
+#lobby-list li.free { background: none; border: 3px dashed var(--pink-deep); }
+#lobby-list li.free svg { filter: grayscale(.7); opacity: .3; animation: breathe 2.4s ease-in-out infinite; }
+#lobby-list svg { width: 46px; height: 46px; flex: none; }
+#lobby-list small { position: absolute; right: 4px; top: 4px; }
+#lobby-list small .pic { width: 34px; height: 34px; }
+#lobby-list li > span:not(.sr) { max-width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #net {
   position: fixed;
   z-index: 60;
@@ -334,10 +406,8 @@ label.label { display: block; }
 
 #bubble {
   grid-area: bubble;
-  /* Room for two lines, so a longer message never pushes the board. */
-  min-height: calc(2.5em + 26px);
-  padding: 10px 16px;
-  line-height: 1.25;
+  height: clamp(84px, 13dvh, 120px);
+  padding: 8px 16px;
   display: grid;
   place-items: center;
   font-size: clamp(18px, 2.6dvh, 28px);
@@ -348,7 +418,26 @@ label.label { display: block; }
   border-radius: 24px;
 }
 #bubble b { font-weight: 800; color: var(--rose); }
-.dot { display: inline-block; width: 1.05em; height: 1.05em; vertical-align: -.17em; border: 3px solid; border-radius: 50%; margin-right: .2em; }
+.talk { --t: clamp(50px, 8dvh, 78px); display: flex; align-items: center; justify-content: center; gap: 14px; max-width: 100%; font-size: clamp(22px, 3.2dvh, 32px); }
+.talk > * { flex: none; }
+.talk > b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-who, .talk-chip, .talk-poop, .talk .pic { width: var(--t); height: var(--t); animation: pop .3s cubic-bezier(.3, 1.6, .5, 1); }
+.talk-chip.wanted { animation: pop .3s cubic-bezier(.3, 1.6, .5, 1), pulse 1.2s ease-in-out .3s infinite; }
+.talk-chip.got { animation: joy .6s ease .1s; }
+.talk-chip.oops { animation: shake .45s ease .1s; }
+.talk .pic.look { animation: pop .3s cubic-bezier(.3, 1.6, .5, 1), search 1.6s ease-in-out .3s infinite; }
+.talk .pic.tap { animation: pop .3s cubic-bezier(.3, 1.6, .5, 1), tap 1s ease-in-out .3s infinite; }
+.talk-die { position: relative; width: calc(var(--t) * .82); height: calc(var(--t) * .82); }
+.talk .yay { font-size: 1.35em; color: #3f9e64 !important; animation: pop .35s cubic-bezier(.3, 1.8, .5, 1) .1s backwards; }
+.mini-dice.rolling { width: calc(var(--t) * .82); height: calc(var(--t) * .82); animation-duration: 1.1s; }
+.rolling .talk-die { position: absolute; inset: 0; width: auto; height: auto; }
+.rolling .mini-face { opacity: 1; animation: none; }
+.rolling .talk-die { animation: face-cycle 1.1s steps(1) infinite; opacity: 0; }
+.rolling .talk-die:nth-child(2) { animation-delay: -.73s; }
+.rolling .talk-die:nth-child(3) { animation-delay: -.37s; }
+@keyframes pulse { 50% { scale: 1.1; } }
+@keyframes search { 25% { transform: translate(5px, -4px) rotate(6deg); } 75% { transform: translate(-5px, 3px) rotate(-6deg); } }
+@keyframes tap { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(7px) scale(.92); } }
 
 .burst { position: absolute; inset: 0; pointer-events: none; }
 .burst span { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px; animation: fly .7s ease-out forwards; }
@@ -408,6 +497,14 @@ label.label { display: block; }
   .pname { justify-self: start; font-size: 16px; }
 }
 
+/* Small phones: everything on the menu without scrolling. */
+@media (max-height: 700px) {
+  .round.big { width: 52px; height: 52px; }
+  .round.big .pic { width: 36px; height: 36px; }
+  #menu .panel { padding: 10px 12px 12px; }
+  #menu .tile { padding: 8px 8px 7px; }
+}
+
 /* Phones held sideways: drop the flower so the menu fits. */
 @media (max-height: 520px) {
   #hero { display: none; }
@@ -450,7 +547,7 @@ label.label { display: block; }
 .gust { position: fixed; inset: 0; z-index: 70; overflow: hidden; pointer-events: none; }
 .gust span { position: absolute; left: -40px; top: var(--top); width: var(--w); height: calc(var(--w) * 1.5); animation: gust .95s cubic-bezier(.35, .1, .5, 1) var(--d) both; }
 
-.blink { transform-origin: 100px 88.6px; animation: blink 4.6s ease-in-out infinite; }
+.blink { transform-origin: 0 0; animation: blink 4.6s ease-in-out infinite; }
 .hug { transform-origin: 100px 178px; animation: hug 2.3s ease-in-out infinite; }
 
 /* ---------- Sheets ---------- */
@@ -482,11 +579,11 @@ label.label { display: block; }
   animation: pop .35s cubic-bezier(.3, 1.5, .5, 1);
 }
 h2 { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--rose); }
-/* How to play: a little scene next to each step */
-.how-card { gap: 10px; padding-top: 20px; }
-.steps { list-style: none; padding: 0; width: 100%; display: grid; gap: 8px; text-align: left; }
-.steps li { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; background: #ffe9f0; border-radius: 20px; font-size: 16px; font-weight: 600; line-height: 1.3; }
-.steps b { color: var(--rose); font-weight: 800; }
+/* How to play: six little scenes, a word or two each */
+.how-card { gap: 14px; padding-top: 20px; }
+.steps { list-style: none; padding: 0; width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.steps li { display: grid; justify-items: center; gap: 6px; padding: 12px 6px 10px; background: #ffe9f0; border-radius: 24px; font-size: 18px; font-weight: 800; line-height: 1.2; color: var(--rose); text-align: center; }
+.how-art { zoom: 1.4; }
 .how-art { position: relative; flex: none; width: 64px; height: 64px; display: grid; place-items: center; }
 .how-art svg { width: 100%; height: 100%; display: block; }
 .mini-face { position: absolute; inset: 0; display: grid; place-items: center; border: 3px solid; border-radius: 14px; }
@@ -511,11 +608,9 @@ h2 { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--rose); }
 .mini-poop .plop { animation: none; }
 .mini-winner { width: 56px; height: 56px; animation: cheer 1.8s ease-in-out infinite; }
 [data-art="win"] .mini-star { animation-duration: 1.8s; }
-.mini-coins { position: relative; width: 60px; height: 60px; }
-.mini-coins .coin { position: absolute; left: 12px; width: 36px; height: 36px; animation: coin-drop 3s cubic-bezier(.3, 1.4, .5, 1) infinite backwards; }
-.mini-coins .coin:nth-child(1) { top: 22px; }
-.mini-coins .coin:nth-child(2) { top: 13px; animation-delay: .25s; }
-.mini-coins .coin:nth-child(3) { top: 4px; animation-delay: .5s; }
+.mini-winner .pic, .mini-treasure .pic, .mini-think .pic { width: 100%; height: 100%; }
+.mini-think { position: absolute; right: -14px; top: -8px; width: 34px; height: 34px; opacity: 0; animation: think-up 3.4s ease-in-out infinite; }
+.mini-treasure { position: absolute; inset: 2px; animation: cheer 3s ease-in-out infinite; }
 
 /* Opening: the card blooms out of a ring of petals, and the steps sprout one by one. Closing folds it all away. */
 .how-petals { position: fixed; z-index: 2; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
@@ -546,13 +641,12 @@ h2 { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--rose); }
 @keyframes twinkle { 0%, 30% { opacity: 0; scale: .2; } 40% { opacity: 1; scale: 1.15; rotate: 40deg; } 62%, 100% { opacity: 0; scale: .6; rotate: 90deg; } }
 @keyframes plus-one { 0%, 30% { opacity: 0; translate: 0 6px; } 40%, 62% { opacity: 1; translate: 0 -4px; } 75%, 100% { opacity: 0; translate: 0 -14px; } }
 @keyframes poop-drop { 0%, 20% { opacity: 0; transform: translateY(-26px); } 35% { opacity: 1; transform: translateY(0) scale(1.25, .75); } 45% { transform: scale(.92, 1.1); } 55%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes think-up { 0%, 45% { opacity: 0; scale: .3; } 58%, 92% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .6; } }
 @keyframes cheer { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-8px) rotate(4deg) scale(1.06); } }
-@keyframes coin-drop { 0% { opacity: 0; transform: translateY(-30px); } 12% { opacity: 1; transform: none; } 80% { opacity: 1; } 95%, 100% { opacity: 0; } }
 
-ol { padding-left: 1.4em; text-align: left; font-size: 18px; font-weight: 600; line-height: 1.32; display: grid; gap: 8px; }
-ol li::marker { color: var(--rose); font-weight: 800; }
+.trophy { width: 96px; height: 96px; margin: -74px 0 -6px; animation: float 2.4s ease-in-out infinite; }
 #winner-art { display: flex; justify-content: center; gap: 4px; }
-#winner-art svg { width: 110px; height: 110px; animation: sway 2s ease-in-out infinite; }
+#winner-art svg { width: 100px; height: 100px; animation: sway 2s ease-in-out infinite; }
 #ranking { list-style: none; padding: 0; width: 100%; display: grid; gap: 6px; }
 #ranking li { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px; background: #ffe9f0; border-radius: 16px; font-size: 18px; font-weight: 700; }
 #ranking svg { width: 32px; height: 32px; flex: none; }
@@ -590,6 +684,7 @@ ol li::marker { color: var(--rose); font-weight: 800; }
 @media (prefers-reduced-motion: reduce) {
   #hero, .blink, .hug, #dice.ready, #winner-art svg, #board.picking .slot:not(.up) .back { animation: none; }
   #petals, .bloom, .how-petals { display: none; }
+  .pic, .talk *, #me-art { animation: none !important; }
+  .mini-think { opacity: 1; }
   .how-art *, #how-sheet .card, #how-sheet .steps li { animation: none !important; }
-  .mini-dice .mini-face:first-child, .mini-coins .coin { opacity: 1; }
-}
+  .mini-dice .mini-face:first-child, }

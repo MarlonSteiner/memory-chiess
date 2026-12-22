@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <div id="sky" aria-hidden="true"></div>
@@ -23,37 +23,41 @@
     <h1>Memory<br>Chiess</h1>
     <p id="account-bar"></p>
     <div class="panel">
-      <p class="label" id="count-label">How many players?</p>
+      <p class="sr" id="count-label">How many players?</p>
       <div class="count" role="radiogroup" aria-labelledby="count-label">
-        <button data-count="2" role="radio">2</button>
-        <button data-count="3" role="radio">3</button>
-        <button data-count="4" role="radio">4</button>
+        <button data-count="2" role="radio" aria-label="2 players"></button>
+        <button data-count="3" role="radio" aria-label="3 players"></button>
+        <button data-count="4" role="radio" aria-label="4 players"></button>
       </div>
       <div id="names"></div>
     </div>
-    <button id="continue" class="btn soft" hidden>Continue game</button>
-    <button id="rejoin" class="btn soft" hidden></button>
-    <button id="play" class="btn">Local</button>
-    <button id="play-online" class="btn soft">Online</button>
-    <button id="how" class="link">How to play</button>
+    <button id="continue" class="btn soft with-pic" hidden><img class="pic" src="pics/replay.svg" alt="" draggable="false">Continue</button>
+    <button id="rejoin" class="btn soft with-pic" hidden></button>
+    <div class="tiles">
+      <button id="play" class="tile"><img class="pic" src="pics/local.svg" alt="" draggable="false">Local</button>
+      <button id="play-online" class="tile sky"><img class="pic" src="pics/online.svg" alt="" draggable="false">Online</button>
+    </div>
+    <button id="how" class="round big" aria-label="How to play"><img class="pic" src="pics/book.svg" alt="" draggable="false"></button>
   </section>
 
   <section id="online" class="screen stack" hidden>
-    <h2>Online</h2>
+    <h2 class="sr">Online</h2>
+    <img class="pic hero-pic" src="pics/online.svg" alt="" draggable="false">
     <p id="online-who" class="hint"></p>
-    <button id="create-room" class="btn">Create a room</button>
-    <div class="panel">
-      <label class="label" for="join-code">Got a code?</label>
+    <button id="create-room" class="tile wide"><img class="pic" src="pics/house.svg" alt="" draggable="false">New room</button>
+    <div class="panel join">
+      <label for="join-code"><img class="pic" src="pics/key.svg" alt="" draggable="false"><span class="sr">Got a code?</span></label>
       <input id="join-code" class="field code" maxlength="5" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE">
-      <button id="join-room" class="btn soft">Join room</button>
+      <button id="join-room" class="round go" aria-label="Join room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <p id="online-error" class="hint" role="status"></p>
-    <button id="online-back" class="link">Back</button>
+    <button id="online-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </section>
 
   <section id="account" class="screen stack" hidden>
-    <h2>Your account</h2>
-    <p class="hint">New players start with <span data-money="100000"></span></p>
+    <h2 class="sr">Your account</h2>
+    <img class="pic hero-pic" src="pics/treasure.svg" alt="" draggable="false">
+    <p class="gift"><span class="sr">New players start with</span><i aria-hidden="true">+</i><span data-money="100000"></span></p>
     <div class="providers" data-providers></div>
     <button id="use-password" class="link">Use a name and password</button>
     <form id="account-form">
@@ -67,36 +71,38 @@
       <button id="sign-up" class="btn soft" type="button">Create account</button>
     </form>
     <p id="account-error" class="hint" role="status"></p>
-    <button id="account-back" class="link">Back</button>
+    <button id="account-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <a class="link small" href="privacy.html">Privacy</a>
   </section>
 
   <section id="pick-name" class="screen stack" hidden>
-    <h2>Pick a name</h2>
-    <p class="hint">Friends see it when you play online.</p>
+    <h2 class="sr">Pick a name</h2>
+    <img class="pic hero-pic" src="pics/friends.svg" alt="" draggable="false">
     <form id="name-form">
       <div class="panel">
-        <input id="new-name" class="field" maxlength="10" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" aria-label="Your player name" placeholder="Your player name">
+        <input id="new-name" class="field" maxlength="10" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" aria-label="Your player name" placeholder="Your name">
       </div>
       <button id="save-name" class="btn">Let's play</button>
     </form>
     <p id="name-error" class="hint" role="status"></p>
-    <button id="name-back" class="link">Back</button>
+    <button id="name-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </section>
 
   <section id="purse" class="screen stack" hidden>
-    <h2 id="purse-title">Out of coins</h2>
+    <h2 id="purse-title" class="sr">Out of coins</h2>
+    <div id="purse-art"></div>
     <div id="purse-slots" role="img"></div>
     <p id="purse-text" class="hint"></p>
     <button id="watch-ad" class="btn"></button>
     <a id="get-app" class="btn" target="_blank" rel="noopener" hidden>Get the app</a>
     <p id="purse-status" class="hint" role="status"></p>
     <button id="ad-privacy" class="link small" hidden>Ad privacy choices</button>
-    <button id="purse-back" class="link">Back</button>
+    <button id="purse-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </section>
 
   <section id="me" class="screen stack" hidden>
-    <h2>Your account</h2>
+    <h2 class="sr">Your account</h2>
+    <div id="me-art"></div>
     <p id="me-who" class="hint"></p>
     <div id="me-connect">
       <p class="note" id="connect-note"></p>
@@ -110,30 +116,31 @@
       <button id="delete-account" class="btn danger">Delete my account</button>
     </form>
     <p id="me-error" class="hint" role="status"></p>
-    <button id="me-back" class="link">Back</button>
+    <button id="me-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <a class="link small" href="privacy.html">Privacy</a>
   </section>
 
   <section id="lobby" class="screen stack" hidden>
-    <p class="hint">Your room code</p>
+    <p class="sr">Your room code</p>
     <div id="room-code"></div>
-    <button id="share-room" class="btn soft">Share invite</button>
+    <button id="share-room" class="btn soft with-pic"><img class="pic" src="pics/invite.svg" alt="" draggable="false"><span>Invite</span></button>
     <div class="panel">
-      <p class="label">Players</p>
+      <p class="sr">Players</p>
       <ul id="lobby-list"></ul>
     </div>
-    <div class="panel">
-      <p class="label">Everyone bets</p>
+    <div class="panel bets">
+      <img class="pic" src="pics/treasure.svg" alt="" draggable="false">
+      <p class="sr">Everyone bets</p>
       <div class="bet">
         <button id="bet-down" aria-label="Lower the bet">−</button>
         <p id="bet-amount"></p>
         <button id="bet-up" aria-label="Raise the bet">+</button>
       </div>
     </div>
-    <button id="start-room" class="btn" hidden>Start game</button>
+    <button id="start-room" class="btn with-pic" hidden>Start game</button>
     <p id="lobby-wait" class="hint" hidden></p>
-    <button id="lobby-refill" class="btn soft" hidden>Get more coins</button>
-    <button id="leave-room" class="link">Leave room</button>
+    <button id="lobby-refill" class="btn soft with-pic" aria-label="Get more coins" hidden><img class="pic" src="pics/purse-empty.svg" alt="" draggable="false"><b class="plus-coin"></b></button>
+    <button id="leave-room" class="round" aria-label="Leave room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </section>
 
   <section id="game" class="screen" hidden>
@@ -157,14 +164,14 @@
 
   <div id="how-sheet" class="sheet" hidden>
     <div class="card how-card">
-      <h2>How to play</h2>
+      <h2 class="sr">How to play</h2>
       <ol class="steps">
-        <li><span class="how-art" data-art="roll"></span><p><b>Roll the dice</b> to get a color.</p></li>
-        <li><span class="how-art" data-art="match"></span><p><b>Find a chip</b> of that color. Got it? One point, and you roll again!</p></li>
-        <li><span class="how-art" data-art="miss"></span><p><b>Wrong color?</b> It hides again and your turn ends. Remember where it was!</p></li>
-        <li><span class="how-art" data-art="black"></span><p><b>Black</b> ends your turn too.</p></li>
-        <li><span class="how-art" data-art="win"></span><p><b>Most chips wins</b> once they're all found.</p></li>
-        <li><span class="how-art" data-art="bet"></span><p><b>Online</b>, everyone bets what the host picks. The winner takes it all, and ties split it.</p></li>
+        <li><span class="how-art" data-art="roll"></span><p>Roll<span class="sr"> the dice to get a color.</span></p></li>
+        <li><span class="how-art" data-art="match"></span><p>Find it<span class="sr">: a chip of that color is one point, and you roll again.</span></p></li>
+        <li><span class="how-art" data-art="miss"></span><p>Remember<span class="sr"> the wrong colors. They hide again and your turn ends.</span></p></li>
+        <li><span class="how-art" data-art="black"></span><p>Skip<span class="sr">: black ends your turn too.</span></p></li>
+        <li><span class="how-art" data-art="win"></span><p>Most wins<span class="sr"> once all the chips are found.</span></p></li>
+        <li><span class="how-art" data-art="bet"></span><p>Win the bets<span class="sr"> online. Everyone bets what the host picks, the winner takes it all, and ties split it.</span></p></li>
       </ol>
       <button class="btn" data-close>Got it</button>
       <a class="link small" href="privacy.html">Privacy</a>
@@ -174,24 +181,25 @@
   <div id="end-sheet" class="sheet" hidden>
     <div id="petals" aria-hidden="true"></div>
     <div class="card">
+      <img class="pic trophy" src="pics/trophy.svg" alt="" draggable="false">
       <div id="winner-art"></div>
       <h2 id="winner-title"></h2>
       <ul id="ranking"></ul>
       <p id="bet-result" class="hint" hidden></p>
-      <button id="refill" class="btn soft" hidden>Get more coins</button>
-      <button id="again" class="btn">Play again</button>
+      <button id="refill" class="btn soft with-pic" aria-label="Get more coins" hidden><img class="pic" src="pics/purse-empty.svg" alt="" draggable="false"><b class="plus-coin"></b></button>
+      <button id="again" class="btn with-pic"><img class="pic" src="pics/replay.svg" alt="" draggable="false">Again</button>
       <p id="waiting-host" class="hint" hidden>The host can start a new game.</p>
-      <button id="to-menu" class="link">Main menu</button>
+      <button id="to-menu" class="round" aria-label="Main menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 10v8.5h11V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
   </div>
 
-  <script src="config.js?v=10"></script>
-  <script src="drawings.js?v=10"></script>
-  <script src="art.js?v=10"></script>
-  <script src="stage.js?v=10"></script>
-  <script src="net.js?v=10"></script>
-  <script src="account.js?v=10"></script>
-  <script src="signin.js?v=10"></script>
-  <script src="game.js?v=10"></script>
+  <script src="config.js?v=11"></script>
+  <script src="drawings.js?v=11"></script>
+  <script src="art.js?v=11"></script>
+  <script src="stage.js?v=11"></script>
+  <script src="net.js?v=11"></script>
+  <script src="account.js?v=11"></script>
+  <script src="signin.js?v=11"></script>
+  <script src="game.js?v=11"></script>
 </body>
 </html>

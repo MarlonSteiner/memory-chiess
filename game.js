@@ -7,7 +7,7 @@ const COLORS = [
 ];
 const BLACK = { id: 'black', name: 'black', edge: '#231c20', fill: '#3a3136', light: '#4b4046' };
 const BUDDIES = [
-  { shape: 'flower', face: 'smile',  edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' },
+  { shape: 'flower', face: 'sweet',  edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' },
   { shape: 'star',   face: 'joy',    edge: '#f2bd45', fill: '#ffe08a', light: '#fff0bd' },
   { shape: 'cloud',  face: 'wink',   edge: '#7db8e6', fill: '#bfe0f8', light: '#e0f0fc' },
   { shape: 'clover', face: 'ooh',    edge: '#79c495', fill: '#b7e6c5', light: '#dbf3e2' },
@@ -89,7 +89,7 @@ function openMenu() {
   $('#continue').hidden = !store.get(SAVE_KEY);
   const room = store.get(ROOM_KEY);
   $('#rejoin').hidden = !room;
-  if (room) $('#rejoin').textContent = `Rejoin room ${room.code}`;
+  if (room) $('#rejoin').innerHTML = `${pic('house')}${sr('Rejoin room')} ${safe(room.code)}`;
   renderNames();
   renderAccountBar();
   Account.refresh().then(renderAccountBar).catch(renderAccountBar);
@@ -229,12 +229,13 @@ async function enterAccount(action) {
 }
 
 function openMe() {
+  $('#me-art').innerHTML = Art.buddy(BUDDIES[0]);
   $('#me-who').innerHTML = `<b>${safe(Account.name)}</b> ${money(Account.balance)}`;
   $('#me-error').textContent = '';
   const { links } = Account;
   const more = SignIn.providers.filter((p) => !links.includes(p));
   $('#me-connect').hidden = !links.length && !more.length;
-  $('#connect-note').textContent = links.length ? `Connected to ${links.map(brand).join(' and ')}.` : 'Connect one and never type a password again.';
+  $('#connect-note').textContent = links.length ? `Connected to ${links.map(brand).join(' and ')}.` : '';
   renderProviders($('#me-connect .providers'), more, 'Connect');
   const field = $('#delete-password');
   const typed = Account.hasPassword;
@@ -293,15 +294,16 @@ function renderPurse(status = '') {
   const full = enoughMoney();
   const seen = full ? ADS_FOR_REFILL : Account.ads;
   $('#purse-title').textContent = full ? 'All filled up!' : 'Out of coins';
+  $('#purse-art').innerHTML = pic(full ? 'purse-full' : 'purse-empty', 'hero-pic');
   $('#purse-slots').innerHTML = Array.from({ length: ADS_FOR_REFILL }, (_, i) => `<span class="${i < seen ? 'on' : ''}">${Art.coin()}</span>`).join('');
   $('#purse-slots').setAttribute('aria-label', `${seen} of ${ADS_FOR_REFILL}`);
-  $('#purse-text').innerHTML = full ? `You have ${money(Account.balance)} again.`
-    : Config.native ? `Watch ${ADS_FOR_REFILL} short ads and get ${money(START_BALANCE)}`
+  $('#purse-text').innerHTML = full ? `${sr('You have')}${money(Account.balance)}`
+    : Config.native ? `${sr(`Watch ${ADS_FOR_REFILL} short ads and get`)}<span class="trade"><i aria-hidden="true">${ADS_FOR_REFILL} ×</i>${pic('tv')}<i aria-hidden="true">=</i>${money(START_BALANCE)}</span>`
       : `Refills are in the iPhone and iPad app. ${Config.appStore ? 'Sign in there with the same account.' : 'It will be on the App Store soon.'}`;
   const button = $('#watch-ad');
   button.hidden = !full && !Config.native;
   button.disabled = !full && (adBusy || !(ads?.available || Account.adWaiting));
-  button.textContent = full ? 'Play online' : Account.adWaiting && !adBusy ? 'Get your coin' : `Watch ad ${seen + 1} of ${ADS_FOR_REFILL}`;
+  button.innerHTML = full ? `${pic('online')}Play online` : Account.adWaiting && !adBusy ? `${Art.coin()}Get your coin` : `${pic('tv')}${sr(`Watch ad ${seen + 1} of ${ADS_FOR_REFILL}`)}<i aria-hidden="true">${seen + 1}/${ADS_FOR_REFILL}</i>`;
   $('#get-app').hidden = full || Config.native || !Config.appStore;
   $('#get-app').href = Config.appStore;
   $('#purse-status').textContent = status || (adBusy ? 'Getting an ad…' : !full && Config.native && ads && !ads.available ? 'No ads right now. Try again later.' : '');
@@ -395,8 +397,14 @@ function renderChips() {
   });
 }
 
-function say(html) { $('#bubble').innerHTML = `<span>${html}</span>`; }
-const dot = (c) => `<i class="dot" style="background:${c.fill};border-color:${c.edge}"></i>`;
+// Pictures from pics/ and the words that go with them for screen readers.
+const pic = (name, cls = '') => `<img class="pic ${cls}" src="pics/${name}.svg" alt="" draggable="false">`;
+const sr = (text) => `<span class="sr">${text}</span>`;
+// The bubble speaks in pictures; the sentence is there for screen readers.
+function say(text, ...art) { $('#bubble').innerHTML = `${sr(text)}<span class="talk" aria-hidden="true">${art.join('')}</span>`; }
+const faceOf = (p) => `<span class="talk-who">${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}</span>`;
+const chipOf = (c, cls = '') => `<span class="talk-chip ${cls}">${Art.chipFront(c, 90)}</span>`;
+const dieOf = (f, cls = '') => `<span class="talk-die ${cls}"><span class="mini-face" style="background:${f.fill};border-color:${f.edge}">${Art.svg(100, Art.face(f === BLACK ? 'sleep' : f.face, 50, 50, 56, f === BLACK ? '#fff4f7' : Art.INK))}</span></span>`;
 const money = (n) => `<span class="money">${Art.coin()}${String(n).replace(/\B(?=(\d{3})+$)/g, "'")}</span>`;
 const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const current = () => game.players[game.turn];
@@ -413,16 +421,17 @@ function settle() {
   $('#board').classList.toggle('picking', phase === 'pick' && isMine());
   $('#dice').classList.toggle('ready', phase === 'roll' && isMine());
 
-  const who = `<b>${safe(current().name)}</b>`;
+  const p = current();
+  const who = safe(p.name);
+  const name = `<b>${online && isMine() ? 'You' : who}</b>`;
   const color = DICE_FACES.find((f) => f.id === game.pending);
   if (color) {
-    say(isMine() ? `${dot(color)} Find a <b>${color.name}</b> chip!` : `${dot(color)} ${who} is finding a <b>${color.name}</b> chip`);
-  } else if (online && isMine()) {
-    say(game.again ? '<b>You</b> get to roll again!' : '<b>Your</b> turn, tap the dice!');
-  } else if (online) {
-    say(game.again ? `${who} rolls again` : `It's ${who}'s turn`);
+    say(isMine() ? `Find a ${color.name} chip!` : `${who} is finding a ${color.name} chip`, faceOf(p), pic('find', 'look'), chipOf(color, 'wanted'));
   } else {
-    say(game.again ? `${who}, roll again!` : `${who}, tap the dice!`);
+    const text = online && isMine() ? (game.again ? 'You get to roll again!' : 'Your turn, tap the dice!')
+      : online ? (game.again ? `${who} rolls again` : `It's ${who}'s turn`)
+        : game.again ? `${who}, roll again!` : `${who}, tap the dice!`;
+    say(text, faceOf(p), name, isMine() ? pic('hand', 'tap') : pic('wait', 'look'));
   }
 }
 
@@ -497,13 +506,13 @@ async function showRoll(a, before, me) {
   if (me !== session) return;
   phase = 'busy';
   $('#dice').classList.remove('ready');
-  say('Rolling…');
+  say('Rolling…', faceOf(before.players[before.turn]), `<span class="mini-dice rolling">${COLORS.slice(0, 3).map((c) => dieOf(c)).join('')}</span>`);
   const face = DICE_FACES.find((f) => f.id === a.face);
   spinTo(face);
   await wait(1150);
   if (me !== session) return;
   if (face === BLACK) {
-    say(`${dot(BLACK)} Black! <b>${safe(before.players[before.turn].name)}</b> skips this round`);
+    say(`Black! ${safe(before.players[before.turn].name)} skips this round`, faceOf(before.players[before.turn]), `<span class="talk-poop">${Art.poop()}</span>`, dieOf(BLACK));
     plop();
     await wait(1900);
     if (me !== session) return;
@@ -519,14 +528,14 @@ async function showPick(a, before, me) {
   if (!el) return settle();
   const chip = before.chips[a.i];
   const color = COLORS.find((c) => c.id === chip.color);
-  const name = before.players[before.turn].name;
+  const who = before.players[before.turn];
   el.classList.add('up');
   el.setAttribute('aria-label', `${color.name} chip`);
   await wait(520);
   if (me !== session) return;
 
   if (chip.color === before.pending) {
-    say(`${dot(color)} Yay! One point for <b>${safe(name)}</b>`);
+    say(`Yay! One point for ${safe(who.name)}`, faceOf(who), '<b class="yay">+1</b>', chipOf(color, 'got'));
     el.classList.add('match');
     burst(el, color.id === 'mint' ? '#7fd08a' : undefined);
     bloom(a.i, color);
@@ -538,7 +547,7 @@ async function showPick(a, before, me) {
     el.remove();
     if (!isOver()) await wait(250);
   } else {
-    say(`${dot(color)} Oops, that's <b>${color.name}</b>. Remember it!`);
+    say(`Oops, that's ${color.name}. Remember it!`, pic('think', 'look'), chipOf(color, 'oops'));
     el.classList.add('miss');
     await wait(1500);
     if (me !== session) return;
@@ -640,7 +649,7 @@ function finish() {
     return `<span style="left:${(i * 37) % 100}%;animation-delay:${(i * 0.23) % 3}s;animation-duration:${3.4 + (i % 5) * 0.5}s">${Art.svg(100, Art.wash(50, 50, 46, c, 400 + i, 'flower'))}</span>`;
   }).join('');
   $('#refill').hidden = true;
-  $('#waiting-host').textContent = 'The host can start a new game.';
+  $('#waiting-host').innerHTML = `${pic('wait')}${sr('The host can start a new game.')}`;
   if (online && game.bet && online.counted !== game.id) {
     // Until everyone has reported their real balance, the losers count as poorer by the bet.
     online.counted = game.id;
@@ -667,7 +676,8 @@ async function settleBet(winners) {
     if (online?.counted === id) tellBalance();
     if (game.id !== id) return;
     $('#refill').hidden = enoughMoney();
-    line.innerHTML = delta > 0 ? `You won ${money(delta)}` : delta < 0 ? `You lost ${money(-delta)}` : 'Nobody lost any coins';
+    line.innerHTML = delta > 0 ? `${pic('purse-full')}${sr('You won ')}<i class="up" aria-hidden="true">+</i>${money(delta)}`
+      : delta < 0 ? `${pic('purse-empty')}${sr('You lost ')}<i aria-hidden="true">−</i>${money(-delta)}` : 'Nobody lost any coins';
   } catch (e) {
     if (game.id === id) line.textContent = e.message;
   }
@@ -928,10 +938,14 @@ function renderLobby() {
   online.lobby.forEach((p, i) => {
     const li = document.createElement('li');
     li.innerHTML = `${Art.buddy(BUDDIES[i], 50 + i)}<span></span>`;
-    li.querySelector('span').textContent = p.id === online.me ? `${p.name} (you)` : p.name;
-    if (!canPay(p)) li.insertAdjacentHTML('beforeend', '<small>no coins</small>');
+    li.querySelector('span').textContent = p.name;
+    li.classList.toggle('me', p.id === online.me);
+    if (p.id === online.me) li.insertAdjacentHTML('beforeend', sr(' (you)'));
+    if (!canPay(p)) li.insertAdjacentHTML('beforeend', `<small>${pic('purse-empty')}${sr('no coins')}</small>`);
     $('#lobby-list').append(li);
   });
+  // Free seats show as sleeping places, so it's clear that friends can still join.
+  for (let i = online.lobby.length; i < MAX_PLAYERS; i++) $('#lobby-list').insertAdjacentHTML('beforeend', `<li class="free" aria-hidden="true">${Art.buddy(BUDDIES[i], 50 + i)}</li>`);
   $('#bet-amount').innerHTML = money(online.bet);
   $('#bet-down').hidden = $('#bet-up').hidden = !isHost;
   $('#bet-down').disabled = online.bet <= MIN_BET;
@@ -942,12 +956,13 @@ function renderLobby() {
   const hostPays = payers.some((p) => p.id === online.host);
   const broke = online.lobby.find((p) => !canPay(p));
   $('#start-room').disabled = payers.length < 2 || !hostPays;
-  $('#start-room').textContent = online.lobby.length < 2 ? 'Waiting for a friend…'
-    : !hostPays ? 'You need coins' : payers.length < 2 ? `${broke.name} needs coins` : 'Start game';
+  $('#start-room').innerHTML = online.lobby.length < 2 ? `${pic('wait')}${sr('Waiting for a friend…')}`
+    : !hostPays ? `${pic('purse-empty')}${sr('You need coins')}`
+      : payers.length < 2 ? `${pic('purse-empty')}${sr(`${safe(broke.name)} needs coins`)}<span aria-hidden="true">${safe(broke.name)}</span>` : `${pic('friends')}Start`;
   $('#lobby-refill').hidden = enoughMoney();
   const host = online.lobby.find((p) => p.id === online.host);
   $('#lobby-wait').hidden = isHost;
-  $('#lobby-wait').textContent = `Waiting for ${host?.name || 'the host'} to start…`;
+  $('#lobby-wait').innerHTML = `${pic('wait')}${sr(`Waiting for ${safe(host?.name || 'the host')} to start…`)}`;
   show('lobby');
 }
 
@@ -980,8 +995,8 @@ async function shareRoom() {
     if (navigator.share) await navigator.share({ title: 'Memory Chiess', text, url });
     else {
       await navigator.clipboard.writeText(`${text}\n${url}`);
-      $('#share-room').textContent = 'Link copied!';
-      setTimeout(() => { $('#share-room').textContent = 'Share invite'; }, 1800);
+      $('#share-room span').textContent = 'Copied!';
+      setTimeout(() => { $('#share-room span').textContent = 'Invite'; }, 1800);
     }
   } catch {} // closing the share sheet counts as an error; nothing to do
 }
@@ -1014,10 +1029,10 @@ function howArt(kind) {
   switch (kind) {
     case 'roll': return `<span class="mini-dice">${die(pink)}${die(green)}${die(yellow)}</span>`;
     case 'match': return `<span class="mini-tag">${die(green)}</span>${chip(green, 70)}${star('s1')}${star('s2')}<b class="plus">+1</b>`;
-    case 'miss': return `<span class="mini-tag">${die(green)}</span>${chip(purple, 80)}`;
+    case 'miss': return `<span class="mini-tag">${die(green)}</span>${chip(purple, 80)}<span class="mini-think">${pic('think')}</span>`;
     case 'black': return `<span class="mini-dice still">${die(BLACK)}</span><span class="mini-poop">${Art.poop()}</span>`;
-    case 'win': return `<span class="mini-winner">${Art.buddy(BUDDIES[0], 50)}</span>${star('s1')}${star('s2')}${star('s3')}`;
-    default: return `<span class="mini-coins">${Art.coin()}${Art.coin()}${Art.coin()}</span>`;
+    case 'win': return `<span class="mini-winner">${pic('trophy')}</span>${star('s1')}${star('s2')}${star('s3')}`;
+    default: return `<span class="mini-treasure">${pic('treasure')}</span>${star('s1')}${star('s2')}`;
   }
 }
 
@@ -1051,7 +1066,9 @@ function init() {
   const stars = [[8, 12, 1.2], [90, 8, 0.9], [5, 52, 0.8], [94, 46, 1.1], [12, 90, 1], [88, 92, 1.3], [32, 4, 0.7], [52, 97, 0.8]];
   $('#sky').innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${stars.map(([x, y, s], i) => Art.sparkle(x, y, s * 0.22, i % 2 ? '#ffffff' : '#ffe9a6', i * 20)).join('')}</svg>`;
 
+  document.querySelectorAll('.plus-coin').forEach((el) => { el.innerHTML = `+${Art.coin()}`; });
   for (const b of document.querySelectorAll('[data-count]')) {
+    b.innerHTML = BUDDIES.slice(0, +b.dataset.count).map((p, i) => Art.buddy(p, 50 + i)).join('');
     b.addEventListener('click', () => { playerCount = +b.dataset.count; renderNames(); });
   }
   $('#play').addEventListener('click', newGame);

@@ -119,8 +119,8 @@
 
   function buddy(p, seed = 1) {
     return svg(100, wash(50, 50, 48, p, seed, p.shape) +
-      `<path d="${blob(50, 50, 27, seed + 5, "circle", 0.06)}" fill="#fff7dc"/>` +
-      face(p.face, 50, 50, 27));
+      `<path d="${blob(50, 50, p.face === 'sweet' ? 29 : 27, seed + 5, 'circle', 0.06)}" fill="#fff7dc"/>` +
+      (p.face === 'sweet' ? sweetFace(50, 50, 52) : face(p.face, 50, 50, 27)));
   }
 
   const coin = () => `<svg class="coin" viewBox="0 0 1024 1024" role="img" aria-label="coins">${Object.values(Drawings.coin).join('')}</svg>`;
@@ -149,41 +149,47 @@
   // The dice's black side: a sleepy swirl with a bow, dropped so it lands with a squash.
   const poop = () => svg(100, `<g class="plop">${drawn(Object.values(Drawings.poop))}</g>`);
 
-  // The mascot: a pink flower whose yellow ring is set with the five chip colors, with a sprout curl on one petal.
+  // The flower's own face: big shiny eyes set wide apart, lashes on the outside, tiny brows and a small smile.
+  // s is the width of the whole face. The eyes are one group, so they can blink together.
+  function sweetFace(cx, cy, s) {
+    const n = (v) => +(v * s).toFixed(2);
+    const side = (m) => { // drawn for the right side, mirrored for the left; the shine stays put
+      const x = m * 0.29;
+      // Rounded lashes that start inside the eye and fan out.
+      const lash = (a, len) => {
+        const r = (a * Math.PI) / 180, d = 0.135 + len / 2;
+        return `<ellipse rx="${n(len / 2 + 0.03)}" ry="${n(0.027)}" fill="${INK}" transform="translate(${n(x + m * Math.cos(r) * d)} ${n(-Math.sin(r) * d * 1.07)}) rotate(${m * -(a + 9)})"/>`;
+      };
+      return {
+        eye: lash(64, 0.07) + lash(36, 0.082) + lash(9, 0.066) +
+          `<ellipse cx="${n(x)}" cy="0" rx="${n(0.158)}" ry="${n(0.168)}" fill="${INK}"/>` +
+          `<ellipse cx="${n(x - 0.03)}" cy="${n(-0.058)}" rx="${n(0.054)}" ry="${n(0.058)}" fill="#fff"/>` +
+          `<circle cx="${n(x + 0.056)}" cy="${n(0.062)}" r="${n(0.025)}" fill="#fff"/>`,
+        brow: `<path d="M${n(m * 0.165)} ${n(-0.292)}Q${n(m * 0.215)} ${n(-0.332)} ${n(m * 0.268)} ${n(-0.278)}" fill="none" stroke="${INK}" stroke-width="${n(0.034)}" stroke-linecap="round"/>`,
+        cheek: `<ellipse cx="${n(m * 0.375)}" cy="${n(0.225)}" rx="${n(0.078)}" ry="${n(0.052)}" fill="#ff7f9e" opacity=".85"/>`,
+      };
+    };
+    const [l, r] = [side(-1), side(1)];
+    return `<g transform="translate(${cx} ${cy})">${l.cheek}${r.cheek}${l.brow}${r.brow}<g class="blink">${l.eye}${r.eye}</g>` +
+      `<path d="M${n(-0.066)} ${n(0.095)}Q${n(-0.05)} ${n(0.168)} 0 ${n(0.168)}Q${n(0.05)} ${n(0.168)} ${n(0.066)} ${n(0.095)}" fill="none" stroke="${INK}" stroke-width="${n(0.04)}" stroke-linecap="round"/></g>`;
+  }
+
+  // The mascot: a pink flower with a yellow ring around a big sweet face.
   // The eyes blink and the leaves wave a little (see .blink and .hug in style.css).
   function hero() {
     const pal = { edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' };
-    const cx = 100, cy = 92, s = 34, e = 0.32 * s, ey = cy - 0.1 * s;
+    const cx = 100, cy = 92;
     const petals = `<path d="${blob(cx, cy, 82, 21, 'flower', 0.075)}" fill="${pal.edge}"/>` +
       `<path d="${blob(cx + 1.5, cy - 1, 73, 22, 'flower', 0.075)}" fill="${pal.fill}"/>` +
       `<path d="${blob(cx, cy, 58, 23, 'flower', 0.05)}" fill="${pal.light}" opacity=".55"/>` +
-      `<path d="${blob(cx, cy, 47, 24, 'circle', 0.05)}" fill="#fff3f7" opacity=".6"/>`;
-    const freckles = [0, 1, 2, 3, 4].map((k) => {
-      const a = -Math.PI / 2 + (k * Math.PI * 2) / 5;
-      const x = (cx + Math.cos(a) * 58).toFixed(1), y = (cy + Math.sin(a) * 58).toFixed(1);
-      return `<ellipse cx="${x}" cy="${y}" rx="5" ry="3.6" fill="${pal.edge}" transform="rotate(${Math.round((a * 180) / Math.PI + 90)} ${x} ${y})"/>`;
-    }).join('');
-    const sprout = `<path d="M150 40C151 31 155 24 162 21C168 19 172 23 170 27C168 30 164 29 164 26" fill="none" stroke="#86b892" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` +
-      `<path d="M152 32C144 26 142 17 146 10C154 14 158 24 152 32Z" fill="#a9d4b0"/>`;
-    const chips = ['#5fb981', '#5aa5e0', '#ff7fa6', '#9574e0', '#ffffff']; // green, blue, pink, purple and a pearl
-    const ring = `<path d="${blob(cx, cy + 2, 40, 31, 'circle', 0.06)}" fill="#f8cd63"/>` +
-      `<path d="${blob(cx + 1, cy + 2, 30, 32, 'circle', 0.05)}" fill="#fff4d6"/>` +
-      Array.from({ length: 10 }, (_, i) => {
-        const a = -Math.PI / 2 + (i * Math.PI) / 5 + Math.PI / 10;
-        return `<circle cx="${(cx + 0.5 + Math.cos(a) * 34.8).toFixed(1)}" cy="${(cy + 2 + Math.sin(a) * 34.8).toFixed(1)}" r="3.8" fill="${chips[i % 5]}" stroke="#fffaf0" stroke-width="1.3"/>`;
-      }).join('');
-    const eye = (x) => `<ellipse cx="${x}" cy="${ey}" rx="${0.105 * s}" ry="${0.14 * s}" fill="${INK}"/>` +
-      `<circle cx="${x + 0.02 * s}" cy="${ey - 0.075 * s}" r="${0.045 * s}" fill="#fff"/>` +
-      `<circle cx="${x - 0.035 * s}" cy="${ey + 0.06 * s}" r="${0.018 * s}" fill="#fff"/>`;
-    const cheek = (x) => `<ellipse cx="${x}" cy="${cy + 0.15 * s}" rx="${0.16 * s}" ry="${0.105 * s}" fill="#ff7f9e" opacity=".75"/>`;
-    const my = cy + 0.13 * s;
-    const mouth = `<path d="M${cx - 4.6} ${my}Q${cx} ${my + 1} ${cx + 4.6} ${my}Q${cx + 4} ${my + 7.5} ${cx} ${my + 7.5}Q${cx - 4} ${my + 7.5} ${cx - 4.6} ${my}Z" fill="#e8627f" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>`;
+      `<path d="${blob(cx, cy, 50, 24, 'circle', 0.04)}" fill="#fff3f7" opacity=".6"/>`;
+    const ring = `<path d="${blob(cx, cy + 1, 44, 31, 'circle', 0.018)}" fill="#f8cd63"/>` +
+      `<path d="${blob(cx + 0.5, cy + 1, 38.5, 32, 'circle', 0.014)}" fill="#fff4d6"/>`;
     const leaf = (x, y, rot) => `<ellipse cx="${x}" cy="${y}" rx="17" ry="9.5" fill="#bcdcc0" transform="rotate(${rot} ${x} ${y})"/>`;
     return svg(200,
       `<path d="M101 150C97 168 104 178 100 196" fill="none" stroke="#93bd9c" stroke-width="10" stroke-linecap="round"/>` +
       `<g class="hug">${leaf(79, 180, 18)}${leaf(122, 180, -18)}</g>` +
-      petals + freckles + sprout + ring + cheek(cx - e - 0.2 * s) + cheek(cx + e + 0.2 * s) +
-      `<g class="blink">${eye(cx - e)}${eye(cx + e)}</g>` + mouth +
+      petals + ring + sweetFace(cx + 0.5, cy + 2.5, 70) +
       sparkle(24, 166, 0.9, '#f6c544', 15) + sparkle(172, 170, 0.75, '#f6c544', -10) + sparkle(44, 186, 0.55, '#f6c544', 30));
   }
 
