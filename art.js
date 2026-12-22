@@ -88,10 +88,10 @@
     return `<path transform="translate(${x} ${y}) rotate(${rot}) scale(${s})" d="M0-10C2-3 3-2 10 0 3 2 2 3 0 10-2 3-3 2-10 0-3-2-2-3 0-10Z" fill="${fill}"/>`;
   }
 
-  function chipFront(c, seed) {
+  function chipFront(c, seed, withFace = true) {
     const dots = [[22, 34], [78, 30], [80, 68], [24, 70]].map(([x, y], i) =>
       `<ellipse cx="${x}" cy="${y}" rx="3.4" ry="2.5" fill="${c.edge}" opacity=".75" transform="rotate(${i * 40} ${x} ${y})"/>`).join('');
-    return svg(100, wash(50, 50, 47, c, seed) + dots + face(c.face, 50, 50, 34));
+    return svg(100, wash(50, 50, 47, c, seed) + dots + (withFace ? face(c.face, 50, 50, 34) : ''));
   }
 
   const WOOD = { edge: '#e6bd8c', fill: '#f8e4c4', light: '#fdf1dc' };
@@ -117,10 +117,13 @@
   // Characters from drawings.js are 1024 units wide; everything here works in 100.
   const drawn = (parts, scale = 100 / 1024) => `<g transform="scale(${scale})">${parts.join('')}</g>`;
 
-  function buddy(p, seed = 1) {
+  // Players are told apart by shape and color. Only the star of a screen gets a face.
+  function buddy(p, seed = 1, withFace = false) {
+    if (!withFace) return svg(100, wash(50, 50, 48, p, seed, p.shape) +
+      `<path d="${blob(50, 50, 19, seed + 5, 'circle', 0.05)}" fill="#fff7dc"/><path d="${blob(50, 50, 9, seed + 6, 'circle', 0.05)}" fill="${p.edge}" opacity=".55"/>`);
     return svg(100, wash(50, 50, 48, p, seed, p.shape) +
       `<path d="${blob(50, 50, p.face === 'sweet' ? 29 : 27, seed + 5, 'circle', 0.06)}" fill="#fff7dc"/>` +
-      (p.face === 'sweet' ? sweetFace(50, 50, 52) : face(p.face, 50, 50, 27)));
+      (p.face === 'sweet' ? sweetFace(50, 51, 42) : face(p.face, 50, 50, 27)));
   }
 
   const coin = () => `<svg class="coin" viewBox="0 0 1024 1024" role="img" aria-label="coins">${Object.values(Drawings.coin).join('')}</svg>`;
@@ -134,10 +137,10 @@
     return svg(100, petals + `<g class="petal" style="--p:190ms"><circle cx="50" cy="50" r="13" fill="#f6c95f"/><circle cx="50" cy="50" r="8.5" fill="#fff4d6"/></g>`);
   }
 
-  // Four heart leaves unfold from the middle, then the face pops up.
+  // Four heart leaves unfold from the middle, one after another.
   function clover() {
     const c = Drawings.clover;
-    return svg(100, ['stem', 'upper-left-leaf', 'upper-right-leaf', 'lower-right-leaf', 'lower-left-leaf', 'face']
+    return svg(100, ['stem', 'upper-left-leaf', 'upper-right-leaf', 'lower-right-leaf', 'lower-left-leaf']
       .map((part, k) => `<g class="petal" style="--p:${k * 40}ms">${drawn([c[part]])}</g>`).join(''));
   }
 
@@ -147,7 +150,7 @@
   }
 
   // The dice's black side: a sleepy swirl with a bow, dropped so it lands with a squash.
-  const poop = () => svg(100, `<g class="plop">${drawn(Object.values(Drawings.poop))}</g>`);
+  const poop = (withFace = true) => svg(100, `<g class="plop">${drawn(Object.entries(Drawings.poop).filter(([part]) => withFace || part !== 'sleepy-face').map(([, d]) => d))}</g>`);
 
   // The flower's own face: big shiny eyes set wide apart, lashes on the outside, tiny brows and a small smile.
   // s is the width of the whole face. The eyes are one group, so they can blink together.
@@ -174,7 +177,7 @@
       `<path d="M${n(-0.066)} ${n(0.095)}Q${n(-0.05)} ${n(0.168)} 0 ${n(0.168)}Q${n(0.05)} ${n(0.168)} ${n(0.066)} ${n(0.095)}" fill="none" stroke="${INK}" stroke-width="${n(0.04)}" stroke-linecap="round"/></g>`;
   }
 
-  // The mascot: a pink flower with a yellow ring around a big sweet face.
+  // The mascot: a pink flower with a yellow ring around a small sweet face.
   // The eyes blink and the leaves wave a little (see .blink and .hug in style.css).
   function hero() {
     const pal = { edge: '#f58fb0', fill: '#ffc4d6', light: '#ffe0ea' };
@@ -183,13 +186,13 @@
       `<path d="${blob(cx + 1.5, cy - 1, 73, 22, 'flower', 0.075)}" fill="${pal.fill}"/>` +
       `<path d="${blob(cx, cy, 58, 23, 'flower', 0.05)}" fill="${pal.light}" opacity=".55"/>` +
       `<path d="${blob(cx, cy, 50, 24, 'circle', 0.04)}" fill="#fff3f7" opacity=".6"/>`;
-    const ring = `<path d="${blob(cx, cy + 1, 44, 31, 'circle', 0.018)}" fill="#f8cd63"/>` +
-      `<path d="${blob(cx + 0.5, cy + 1, 38.5, 32, 'circle', 0.014)}" fill="#fff4d6"/>`;
+    const ring = `<path d="${blob(cx, cy + 1, 41, 31, 'circle', 0.018)}" fill="#f8cd63"/>` +
+      `<path d="${blob(cx + 0.5, cy + 1, 35.5, 32, 'circle', 0.014)}" fill="#fff4d6"/>`;
     const leaf = (x, y, rot) => `<ellipse cx="${x}" cy="${y}" rx="17" ry="9.5" fill="#bcdcc0" transform="rotate(${rot} ${x} ${y})"/>`;
     return svg(200,
       `<path d="M101 150C97 168 104 178 100 196" fill="none" stroke="#93bd9c" stroke-width="10" stroke-linecap="round"/>` +
       `<g class="hug">${leaf(79, 180, 18)}${leaf(122, 180, -18)}</g>` +
-      petals + ring + sweetFace(cx + 0.5, cy + 2.5, 70) +
+      petals + ring + sweetFace(cx + 0.5, cy + 2.5, 52) +
       sparkle(24, 166, 0.9, '#f6c544', 15) + sparkle(172, 170, 0.75, '#f6c544', -10) + sparkle(44, 186, 0.55, '#f6c544', 30));
   }
 

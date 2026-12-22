@@ -229,7 +229,7 @@ async function enterAccount(action) {
 }
 
 function openMe() {
-  $('#me-art').innerHTML = Art.buddy(BUDDIES[0]);
+  $('#me-art').innerHTML = Art.buddy(BUDDIES[0], 1, true);
   $('#me-who').innerHTML = `<b>${safe(Account.name)}</b> ${money(Account.balance)}`;
   $('#me-error').textContent = '';
   const { links } = Account;
@@ -294,7 +294,7 @@ function renderPurse(status = '') {
   const full = enoughMoney();
   const seen = full ? ADS_FOR_REFILL : Account.ads;
   $('#purse-title').textContent = full ? 'All filled up!' : 'Out of coins';
-  $('#purse-art').innerHTML = pic(full ? 'purse-full' : 'purse-empty', 'hero-pic');
+  $('#purse-art').innerHTML = pic(full ? 'purse-happy' : 'purse-sad', 'hero-pic');
   $('#purse-slots').innerHTML = Array.from({ length: ADS_FOR_REFILL }, (_, i) => `<span class="${i < seen ? 'on' : ''}">${Art.coin()}</span>`).join('');
   $('#purse-slots').setAttribute('aria-label', `${seen} of ${ADS_FOR_REFILL}`);
   $('#purse-text').innerHTML = full ? `${sr('You have')}${money(Account.balance)}`
@@ -403,8 +403,8 @@ const sr = (text) => `<span class="sr">${text}</span>`;
 // The bubble speaks in pictures; the sentence is there for screen readers.
 function say(text, ...art) { $('#bubble').innerHTML = `${sr(text)}<span class="talk" aria-hidden="true">${art.join('')}</span>`; }
 const faceOf = (p) => `<span class="talk-who">${Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)}</span>`;
-const chipOf = (c, cls = '') => `<span class="talk-chip ${cls}">${Art.chipFront(c, 90)}</span>`;
-const dieOf = (f, cls = '') => `<span class="talk-die ${cls}"><span class="mini-face" style="background:${f.fill};border-color:${f.edge}">${Art.svg(100, Art.face(f === BLACK ? 'sleep' : f.face, 50, 50, 56, f === BLACK ? '#fff4f7' : Art.INK))}</span></span>`;
+const chipOf = (c, cls = '') => `<span class="talk-chip ${cls}">${Art.chipFront(c, 90, false)}</span>`;
+const dieOf = (f, cls = '') => `<span class="talk-die ${cls}"><span class="mini-face" style="background:${f.fill};border-color:${f.edge}"></span></span>`;
 const money = (n) => `<span class="money">${Art.coin()}${String(n).replace(/\B(?=(\d{3})+$)/g, "'")}</span>`;
 const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const current = () => game.players[game.turn];
@@ -426,7 +426,7 @@ function settle() {
   const name = `<b>${online && isMine() ? 'You' : who}</b>`;
   const color = DICE_FACES.find((f) => f.id === game.pending);
   if (color) {
-    say(isMine() ? `Find a ${color.name} chip!` : `${who} is finding a ${color.name} chip`, faceOf(p), pic('find', 'look'), chipOf(color, 'wanted'));
+    say(isMine() ? `Find a ${color.name} chip!` : `${who} is finding a ${color.name} chip`, faceOf(p), pic(isMine() ? 'find' : 'wait', 'look'), chipOf(color, isMine() ? 'wanted' : ''));
   } else {
     const text = online && isMine() ? (game.again ? 'You get to roll again!' : 'Your turn, tap the dice!')
       : online ? (game.again ? `${who} rolls again` : `It's ${who}'s turn`)
@@ -512,7 +512,7 @@ async function showRoll(a, before, me) {
   await wait(1150);
   if (me !== session) return;
   if (face === BLACK) {
-    say(`Black! ${safe(before.players[before.turn].name)} skips this round`, faceOf(before.players[before.turn]), `<span class="talk-poop">${Art.poop()}</span>`, dieOf(BLACK));
+    say(`Black! ${safe(before.players[before.turn].name)} skips this round`, faceOf(before.players[before.turn]), `<span class="talk-poop">${Art.poop(false)}</span>`, dieOf(BLACK));
     plop();
     await wait(1900);
     if (me !== session) return;
@@ -561,15 +561,15 @@ async function showPick(a, before, me) {
 // Black gets a big poop on the dice with little ones landing around it.
 function plop() {
   const count = 6;
-  const piece = (x, y, size, turn, delay) =>
-    `<div class="bloom-flower" style="--x:${x}cqw;--y:${y}cqw;--s:${size}cqw;--r:${turn}deg;--d:${delay}ms">${Art.poop()}</div>`;
+  const piece = (x, y, size, turn, delay, withFace = false) =>
+    `<div class="bloom-flower" style="--x:${x}cqw;--y:${y}cqw;--s:${size}cqw;--r:${turn}deg;--d:${delay}ms">${Art.poop(withFace)}</div>`;
   const box = document.createElement('div');
   box.className = 'bloom stinky';
   box.style.left = '50%'; box.style.top = '50%';
   box.innerHTML = Array.from({ length: count }, (_, k) => {
     const a = (k / count) * Math.PI * 2 - Math.PI / 2;
     return piece((Math.cos(a) * 25).toFixed(1), (Math.sin(a) * 25).toFixed(1), 11 + (k % 2) * 3, ((k % 3) - 1) * 10, 120 + k * 55);
-  }).join('') + piece(0, 0, 27, 0, 0);
+  }).join('') + piece(0, 0, 27, 0, 0, true);
   $('#chips').append(box);
   setTimeout(() => box.remove(), 1700);
 }
@@ -599,7 +599,7 @@ function bloom(i, color) {
     const reach = 11.5 + (k % 2) * 3;
     const small = lucky && k % 2;
     const size = lucky ? (small ? 6.5 : 13 + (k % 3)) : 9 + (k % 3) * 2;
-    const turn = lucky ? ((k % 3) - 1) * 13 : k * 47; // clovers stay nearly upright so their faces read
+    const turn = lucky ? ((k % 3) - 1) * 13 : k * 47; // clovers stay nearly upright
     const style = `--x:${(Math.cos(a) * reach).toFixed(1)}cqw;--y:${(Math.sin(a) * reach).toFixed(1)}cqw;` +
       `--s:${size}cqw;--r:${turn}deg;--d:${k * 45}ms`;
     const art = lucky ? (small ? Art.cloverling(500 + k) : Art.clover()) : Art.bloom(k % 2 ? friend : color);
@@ -635,7 +635,7 @@ function finish() {
   game.players.forEach((p, i) => { document.querySelector(`.player[data-i="${i}"] .score`).textContent = p.score; });
   const top = Math.max(...game.players.map((p) => p.score));
   const winners = game.players.filter((p) => p.score === top);
-  $('#winner-art').innerHTML = winners.map((p) => Art.buddy(BUDDIES[p.buddy], 50 + p.buddy)).join('');
+  $('#winner-art').innerHTML = winners.map((p) => Art.buddy(BUDDIES[p.buddy], 50 + p.buddy, true)).join('');
   $('#winner-title').textContent = winners.length > 1 ? "It's a tie!" : `${winners[0].name} wins!`;
   $('#ranking').innerHTML = '';
   [...game.players].sort((a, b) => b.score - a.score).forEach((p) => {
@@ -958,7 +958,7 @@ function renderLobby() {
   $('#start-room').disabled = payers.length < 2 || !hostPays;
   $('#start-room').innerHTML = online.lobby.length < 2 ? `${pic('wait')}${sr('Waiting for a friend…')}`
     : !hostPays ? `${pic('purse-empty')}${sr('You need coins')}`
-      : payers.length < 2 ? `${pic('purse-empty')}${sr(`${safe(broke.name)} needs coins`)}<span aria-hidden="true">${safe(broke.name)}</span>` : `${pic('friends')}Start`;
+      : payers.length < 2 ? `${pic('purse-empty')}${sr(`${safe(broke.name)} needs coins`)}<span aria-hidden="true">${safe(broke.name)}</span>` : `${pic('dice')}Start`;
   $('#lobby-refill').hidden = enoughMoney();
   const host = online.lobby.find((p) => p.id === online.host);
   $('#lobby-wait').hidden = isHost;
@@ -1023,11 +1023,11 @@ function leaveLobby() {
 // Little looping scenes, drawn from the same pieces as the game.
 function howArt(kind) {
   const [pink, yellow, green, , purple] = COLORS;
-  const die = (f) => `<span class="mini-face" style="background:${f.fill};border-color:${f.edge}">${Art.svg(100, Art.face(f === BLACK ? 'sleep' : f.face, 50, 50, 56, f === BLACK ? '#fff4f7' : Art.INK))}</span>`;
-  const chip = (c, seed) => `<span class="mini-chip"><span class="mini-side back">${Art.chipBack(seed)}</span><span class="mini-side front">${Art.chipFront(c, seed + 1)}</span></span>`;
+  const die = (f, withFace) => `<span class="mini-face" style="background:${f.fill};border-color:${f.edge}">${withFace ? Art.svg(100, Art.face(f.face, 50, 50, 56)) : ''}</span>`;
+  const chip = (c, seed) => `<span class="mini-chip"><span class="mini-side back">${Art.chipBack(seed)}</span><span class="mini-side front">${Art.chipFront(c, seed + 1, false)}</span></span>`;
   const star = (cls) => `<span class="mini-star ${cls}">${Art.svg(24, Art.sparkle(12, 12, 1))}</span>`;
   switch (kind) {
-    case 'roll': return `<span class="mini-dice">${die(pink)}${die(green)}${die(yellow)}</span>`;
+    case 'roll': return `<span class="mini-dice">${die(pink, true)}${die(green, true)}${die(yellow, true)}</span>`;
     case 'match': return `<span class="mini-tag">${die(green)}</span>${chip(green, 70)}${star('s1')}${star('s2')}<b class="plus">+1</b>`;
     case 'miss': return `<span class="mini-tag">${die(green)}</span>${chip(purple, 80)}<span class="mini-think">${pic('think')}</span>`;
     case 'black': return `<span class="mini-dice still">${die(BLACK)}</span><span class="mini-poop">${Art.poop()}</span>`;
@@ -1057,13 +1057,14 @@ function closeSheet(sheet) {
 
 function init() {
   $('#hero').innerHTML = Art.hero();
+  $('#name-art').innerHTML = Art.buddy(BUDDIES[0], 1, true);
   $('#board-art').innerHTML = Art.board(slots);
   $('#cube').innerHTML = DICE_FACES.map((f, i) => {
     const ink = f === BLACK ? '#fff4f7' : Art.INK;
     const art = Art.svg(100, Art.face(f === BLACK ? 'sleep' : f.face, 50, 50, 56, ink));
     return `<div class="dice-face" style="--side:${CUBE[i].side};background:${f.fill};border-color:${f.edge}">${art}</div>`;
   }).join('');
-  const stars = [[8, 12, 1.2], [90, 8, 0.9], [5, 52, 0.8], [94, 46, 1.1], [12, 90, 1], [88, 92, 1.3], [32, 4, 0.7], [52, 97, 0.8]];
+  const stars = [[8, 12, 1.2], [90, 8, 0.9], [5, 52, 0.8], [94, 46, 1.1], [6, 90, 1], [96, 92, 1.3], [32, 4, 0.7], [66, 98, 0.8]];
   $('#sky').innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${stars.map(([x, y, s], i) => Art.sparkle(x, y, s * 0.22, i % 2 ? '#ffffff' : '#ffe9a6', i * 20)).join('')}</svg>`;
 
   document.querySelectorAll('.plus-coin').forEach((el) => { el.innerHTML = `+${Art.coin()}`; });

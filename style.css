@@ -172,7 +172,7 @@ h1 br { display: block; }
 .trade .pic { width: 46px; height: 46px; }
 #watch-ad { display: flex; align-items: center; justify-content: center; gap: 4px; }
 #watch-ad .pic, #watch-ad .coin { width: 44px; height: 44px; margin-right: 8px; }
-#me-art { width: clamp(84px, 15dvh, 150px); aspect-ratio: 1; flex: none; animation: float 3.6s ease-in-out infinite; }
+#me-art, #name-art { width: clamp(84px, 15dvh, 150px); aspect-ratio: 1; flex: none; animation: float 3.6s ease-in-out infinite; }
 .plus-coin { display: inline-flex; align-items: center; gap: 2px; font-size: 24px; }
 .plus-coin .coin { width: 28px; height: 28px; }
 @keyframes float { 50% { transform: translateY(-5px) rotate(2deg); } }
@@ -505,6 +505,18 @@ label.label { display: block; }
   #menu .tile { padding: 8px 8px 7px; }
 }
 
+/* An extra Continue or Rejoin button borrows its room from the flower and the tiles. */
+@media (max-height: 940px) {
+  #menu:has(> .btn:not([hidden])) #hero { width: clamp(64px, 14dvh, 130px); }
+  #menu:has(> .btn:not([hidden])) .tile .pic { width: 10.5dvh; height: 10.5dvh; }
+  #menu > .btn { padding-block: 9px; }
+}
+@media (max-height: 700px) {
+  #menu:has(> .btn:not([hidden])) { --gap: 7px; }
+  #menu:has(> .btn:not([hidden])) h1 br { display: none; }
+  #menu:has(> .btn:not([hidden])) h1 { font-size: 34px; }
+}
+
 /* Phones held sideways: drop the flower so the menu fits. */
 @media (max-height: 520px) {
   #hero { display: none; }
@@ -644,6 +656,8 @@ h2 { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--rose); }
 @keyframes think-up { 0%, 45% { opacity: 0; scale: .3; } 58%, 92% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .6; } }
 @keyframes cheer { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-8px) rotate(4deg) scale(1.06); } }
 
+/* Room for the trophy, which sticks out above the card. */
+#end-sheet { padding-top: calc(max(16px, env(safe-area-inset-top)) + 52px); }
 .trophy { width: 96px; height: 96px; margin: -74px 0 -6px; animation: float 2.4s ease-in-out infinite; }
 #winner-art { display: flex; justify-content: center; gap: 4px; }
 #winner-art svg { width: 100px; height: 100px; animation: sway 2s ease-in-out infinite; }
@@ -684,7 +698,9 @@ h2 { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--rose); }
 @media (prefers-reduced-motion: reduce) {
   #hero, .blink, .hug, #dice.ready, #winner-art svg, #board.picking .slot:not(.up) .back { animation: none; }
   #petals, .bloom, .how-petals { display: none; }
-  .pic, .talk *, #me-art { animation: none !important; }
+  .pic, .talk *, #me-art, #name-art { animation: none !important; }
   .mini-think { opacity: 1; }
   .how-art *, #how-sheet .card, #how-sheet .steps li { animation: none !important; }
-  .mini-dice .mini-face:first-child, }
+  .mini-dice .mini-face:first-child, .rolling .talk-die:first-child, .plus { opacity: 1; }
+  .mini-chip { transform: rotateY(180deg); }
+}
