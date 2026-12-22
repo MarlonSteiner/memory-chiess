@@ -41,7 +41,8 @@
     <p>Online play needs an account. For it, the game stores:</p>
     <ul>
       <li>the player name you picked,</li>
-      <li>if you continue with Google or Apple: the ID number they give the game for you, scrambled. The game never asks for your email address or real name,</li>
+      <li>if you continue with Google or Apple: the ID number they give the game for you, scrambled. The game never asks them for your email address or real name,</li>
+      <li>if you continue with email: only a scrambled fingerprint of your address, never the address itself. To check that it's yours, the game sends a six-digit code to it through Resend, an email service, which keeps a record of sent emails for a limited time. To stop anyone from mailing lots of strangers, the server also counts how many codes were asked for from your internet address, filed under a scramble of it,</li>
       <li>if you use a password: the password, scrambled so it can't be read back (a salted scrypt hash),</li>
       <li>with Apple: a key that ends the sign-in at Apple when you delete your account,</li>
       <li>your coins, how many ads you watched towards a refill, and the bets of games you played, filed under a scrambled code instead of your name.</li>
@@ -61,7 +62,7 @@
     <p>Open the game, tap your name on the start screen, confirm with your password or player name, and tap <b>Delete my account</b>. Your name, sign-in and coins are removed from the server right away. Results of past bets stay under their scrambled code, with nothing that says who played.</p>
 
     <h2>Children</h2>
-    <p>The game doesn't ask for anyone's age, real name, email address, location or contacts.</p>
+    <p>The game doesn't ask for anyone's age, real name, location or contacts. An email address is only needed if you choose to sign in with it.</p>
 
     <h2>Questions</h2>
     <p>Ask on the game's page: <a href="https://github.com/MarlonSteiner/memory-chiess/issues">github.com/MarlonSteiner/memory-chiess/issues</a>.</p>

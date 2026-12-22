@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <div id="sky" aria-hidden="true"></div>
@@ -23,11 +23,13 @@
     <h1>Memory <br>Chiess</h1>
     <p id="account-bar"></p>
     <div class="panel">
-      <p class="sr" id="count-label">How many players?</p>
-      <div class="count" role="radiogroup" aria-labelledby="count-label">
-        <button data-count="2" role="radio">2 players</button>
-        <button data-count="3" role="radio">3 players</button>
-        <button data-count="4" role="radio">4 players</button>
+      <div class="players">
+        <span id="count-label">Players</span>
+        <div id="count" role="slider" tabindex="0" aria-labelledby="count-label" aria-valuemin="2" aria-valuemax="4" aria-valuenow="2" aria-valuetext="2 players">
+          <span class="count-fill" aria-hidden="true"></span>
+          <span class="count-stops" aria-hidden="true"><i>2</i><i>3</i><i>4</i></span>
+          <span class="count-knob" aria-hidden="true"><b>2</b></span>
+        </div>
       </div>
       <div id="names"></div>
     </div>
@@ -86,6 +88,27 @@
     </form>
     <p id="name-error" class="hint" role="status"></p>
     <button id="name-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </section>
+
+  <section id="email" class="screen stack" hidden>
+    <h2 class="sr">Continue with email</h2>
+    <img class="pic hero-pic" src="pics/invite.svg" alt="" draggable="false">
+    <form id="email-form" novalidate>
+      <div class="panel">
+        <input id="email-address" class="field" type="email" maxlength="254" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Your email" placeholder="Your email">
+      </div>
+      <button id="send-code" class="btn">Send code</button>
+    </form>
+    <form id="code-form" hidden>
+      <div class="panel">
+        <p id="code-to" class="label"></p>
+        <input id="email-code" class="field code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" aria-label="Code from the email" placeholder="000000">
+      </div>
+      <button id="check-code" class="btn">Sign in</button>
+      <button id="resend-code" class="link" type="button">Send a new code</button>
+    </form>
+    <p id="email-error" class="hint" role="status"></p>
+    <button id="email-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </section>
 
   <section id="purse" class="screen stack" hidden>
@@ -193,13 +216,13 @@
     </div>
   </div>
 
-  <script src="config.js?v=12"></script>
-  <script src="drawings.js?v=12"></script>
-  <script src="art.js?v=12"></script>
-  <script src="stage.js?v=12"></script>
-  <script src="net.js?v=12"></script>
-  <script src="account.js?v=12"></script>
-  <script src="signin.js?v=12"></script>
-  <script src="game.js?v=12"></script>
+  <script src="config.js?v=13"></script>
+  <script src="drawings.js?v=13"></script>
+  <script src="art.js?v=13"></script>
+  <script src="stage.js?v=13"></script>
+  <script src="net.js?v=13"></script>
+  <script src="account.js?v=13"></script>
+  <script src="signin.js?v=13"></script>
+  <script src="game.js?v=13"></script>
 </body>
 </html>

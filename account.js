@@ -56,6 +56,7 @@ const Account = (() => {
       if (got.token) remember(got);
       return got;
     },
+    emailCode: (email) => call('emailCode', { email }),
     signOut() { remember(null); },
     async remove(confirm) { await call('delete', confirm); remember(null); },
     // A watched ad is written down before it is reported, so a lost connection can't lose it.

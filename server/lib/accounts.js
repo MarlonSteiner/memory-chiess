@@ -1,5 +1,5 @@
 // Accounts and bets. The store is passed in, so the same rules run on Vercel and in local tests.
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const START_BALANCE = 100000;
@@ -14,6 +14,16 @@ const PAYOUT_MS = 15 * 60 * 1000; // an interrupted payout can be finished this 
 const LOCK_MS = 10 * 60 * 1000;
 const NAME = /^[A-Za-z0-9_-]{3,10}$/;
 const GAME = /^[a-z0-9]{8,32}$/;
+const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z0-9-]{2,}$/; // a bare address, nothing around it
+const CODE_MS = 10 * 60 * 1000; // a code works this long
+const CODE_TRIES = 8; // then it stops working, so six digits can't be guessed
+const RESEND_MS = 30 * 1000;
+const SENDS_PER_HOUR = 5; // per address, so nobody can flood someone's inbox
+const SENDS_PER_DAY = 10;
+const CHECKS_PER_DAY = 20; // per address, across all its codes, so guessing slowly over weeks doesn't work either
+const IP_PER_HOUR = 10; // per phone or computer, so one script can't mail lots of strangers
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 const hashPassword = async (password, salt) => (await promisify(scrypt)(password, salt, 32)).toString('hex');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -21,12 +31,14 @@ const userPath = (id) => `users/${id}.json`;
 // Bets are filed under a scramble of game and player, so they hold no name once an account is gone.
 const betTag = (game, id) => sha(`${game}:${id}`).slice(0, 32);
 const linkPath = (provider, sub) => `links/${provider}/${sha(sub)}.json`;
+// Codes are filed under a scramble of the address, so the address itself is never kept.
+const codePath = (email) => `codes/${sha(email)}.json`;
 
 class Refusal extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function accounts(store, identity) {
+export function accounts(store, identity, mail = { ready: false }) {
   // Two phones can write the same account at once, so a lost race reads again and retries.
   // An edit that returns false leaves the account as it is.
   async function change(id, edit) {
@@ -107,11 +119,91 @@ export function accounts(store, identity) {
     return startSession(id, (u) => { u.fails = 0; u.lockedUntil = 0; });
   }
 
-  // Continue with Google or Apple. Three outcomes: signs in the player it belongs to, connects it to the
+  function checkEmail(email) {
+    const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (address.length > 254 || !EMAIL.test(address)) throw new Refusal(400, 'That email address looks wrong.');
+    return address;
+  }
+
+  // Continue with email: a six-digit code goes to the address, and typing it in proves the address is yours.
+  // The answer is the same whether an account exists or not.
+  // Counts one more use in a file of times, or refuses when the limit is reached.
+  async function count(path, limit, window, refusal) {
+    for (let i = 0; i < 6; i++) {
+      const now = Date.now();
+      const old = await store.read(path);
+      const times = (old?.data.times ?? []).filter((t) => now - t < window);
+      if (times.length >= limit) throw refusal;
+      const file = { times: [...times, now] };
+      if (old ? await store.update(path, file, old.etag) : await store.create(path, file)) return;
+    }
+    throw new Refusal(503, 'The server is busy. Try again.');
+  }
+
+  async function emailCode({ email }, _, ip) {
+    const address = checkEmail(email);
+    if (!mail.ready) throw new Refusal(503, "Email sign-in isn't ready yet.");
+    const path = codePath(address);
+    const now = Date.now();
+    const old = await store.read(path);
+    const sent = (old?.data.sent ?? []).filter((t) => now - t < DAY);
+    const waiting = new Refusal(429, 'A code is on its way. Wait a moment before asking again.');
+    const tooMany = new Refusal(429, 'Too many codes. Try again later.');
+    if (sent.length && now - sent[sent.length - 1] < RESEND_MS) throw waiting;
+    if (sent.filter((t) => now - t < HOUR).length >= SENDS_PER_HOUR || sent.length >= SENDS_PER_DAY) throw tooMany;
+    if (ip) await count(`limits/ip-${sha(String(ip))}.json`, IP_PER_HOUR, HOUR, tooMany);
+    const code = String(randomInt(0, 1e6)).padStart(6, '0');
+    const checks = (old?.data.checks ?? []).filter((t) => now - t < DAY);
+    const file = { hash: sha(`${address}:${code}`), at: now, tries: 0, sent: [...sent, now], checks };
+    if (!(old ? await store.update(path, file, old.etag) : await store.create(path, file))) throw waiting;
+    try {
+      await mail.send(address, code);
+    } catch (e) {
+      console.error('mail', e.message);
+      throw new Refusal(502, "Couldn't send the email. Try again in a minute.");
+    }
+    return { sent: true };
+  }
+
+  // Every try counts before the code is looked at, so a burst of guesses can't slip past the limit.
+  async function emailProof(email, pin) {
+    const address = checkEmail(email);
+    const path = codePath(address);
+    const wrong = new Refusal(403, 'That code is wrong or too old.');
+    if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) throw wrong;
+    for (let i = 0; i < 6; i++) {
+      const found = await store.read(path);
+      const f = found?.data;
+      const now = Date.now();
+      const checks = (f?.checks ?? []).filter((t) => now - t < DAY);
+      if (checks.length >= CHECKS_PER_DAY) throw new Refusal(429, 'Too many tries. Try again tomorrow.');
+      if (!f?.hash || now - f.at > CODE_MS || f.tries >= CODE_TRIES) throw wrong;
+      if (!await store.update(path, { ...f, tries: f.tries + 1, checks: [...checks, now] }, found.etag)) continue;
+      if (!timingSafeEqual(Buffer.from(sha(`${address}:${pin}`)), Buffer.from(f.hash))) throw wrong;
+      return { sub: address, client: 'email' };
+    }
+    throw new Refusal(503, 'The server is busy. Try again.');
+  }
+
+  // A code that did its job stops working. The send times stay, for the limits.
+  async function spendCode(address) {
+    const found = await store.read(codePath(address));
+    if (found) await store.update(codePath(address), { sent: found.data.sent ?? [], checks: found.data.checks ?? [] }, found.etag).catch(() => {});
+  }
+
+  // Continue with Google, Apple or email. Three outcomes: signs in the player it belongs to, connects it to the
   // player who is already signed in, or (nobody yet) asks for a name and then makes the account.
-  async function enter({ provider, idToken, code, redirect, username }, token) {
-    const who = await identity.verify(provider, idToken);
+  async function enter(body, token) {
+    const email = body?.provider === 'email';
+    if (email && !token && body.username !== undefined) checkName(body.username); // before it costs a try
+    const who = email ? await emailProof(body.email, body.pin) : await identity.verify(body?.provider, body?.idToken);
     if (!who) throw new Refusal(403, "That sign-in didn't work. Try again.");
+    const got = await join(body, token, who);
+    if (email && !got.needsName) await spendCode(who.sub);
+    return got;
+  }
+
+  async function join({ provider, code, redirect, username }, token, who) {
     const path = linkPath(provider, who.sub);
     const me = token ? await signedIn(token) : null;
     const link = await store.read(path);
@@ -182,6 +274,7 @@ export function accounts(store, identity) {
     await store.remove(userPath(id));
     await Promise.all(links.map(async (l) => {
       if ((await store.read(l.path))?.data.id === id) await store.remove(l.path);
+      if (l.path.startsWith('links/email/')) await store.remove(l.path.replace('links/email/', 'codes/')); // same scramble
       if (l.apple) await identity.revoke(l.apple).catch((e) => console.error('apple revoke', e.message));
     }));
     return { deleted: true };
@@ -268,6 +361,7 @@ export function accounts(store, identity) {
 
   const actions = {
     register: (body) => register(body),
+    emailCode,
     login: (body) => login(body),
     me: async (_, token) => profile((await signedIn(token)).user),
     enter,
@@ -277,11 +371,12 @@ export function accounts(store, identity) {
     settle,
   };
 
-  return async function handle(body, token) {
+  // ip is only used to limit how many emails one phone or computer can ask for.
+  return async function handle(body, token, ip) {
     const run = actions[body?.action];
     if (!run) return { status: 400, json: { error: 'Unknown request.' } };
     try {
-      return { status: 200, json: await run(body, token) };
+      return { status: 200, json: await run(body, token, ip) };
     } catch (e) {
       if (e instanceof Refusal) return { status: e.status, json: { error: e.message } };
       console.error(e);

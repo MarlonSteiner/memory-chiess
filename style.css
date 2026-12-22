@@ -70,20 +70,46 @@ h1 br { display: block; }
   border-radius: 28px;
 }
 .label { font-weight: 700; text-align: center; margin-bottom: 10px; }
-.count { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.count button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 54px;
-  border-radius: 18px;
+/* Players: a word and a slider with three stops. The knob carries the number. */
+.players { display: flex; align-items: center; gap: 14px; }
+#count-label { flex: none; font-size: 19px; font-weight: 800; color: var(--rose); }
+#count {
+  --k: 46px;
+  --at: 0;
+  position: relative;
+  flex: 1;
+  height: var(--k);
+  border-radius: 999px;
   background: #ffe9f0;
-  color: var(--rose);
-  font-size: 16px;
-  font-weight: 700;
-  white-space: nowrap;
+  touch-action: none;
+  cursor: grab;
+  outline-offset: 3px;
+  outline-color: var(--rose-btn);
+  -webkit-tap-highlight-color: transparent;
 }
-.count button.on { background: var(--rose-btn); color: #fff; box-shadow: 0 3px 0 var(--rose-edge); }
+#count.dragging { cursor: grabbing; }
+.count-stops { position: absolute; inset: 0 calc(var(--k) / 2); display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.count-stops i { width: 0; display: flex; justify-content: center; font-style: normal; font-size: 18px; font-weight: 800; color: #d98aa6; }
+.count-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--k) + var(--at) * (100% - var(--k))); border-radius: inherit; background: #ffd0df; pointer-events: none; }
+.count-knob {
+  position: absolute;
+  top: 0;
+  left: calc(var(--at) * (100% - var(--k)));
+  width: var(--k);
+  height: var(--k);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--rose-btn);
+  box-shadow: 0 3px 0 var(--rose-edge);
+  color: #fff;
+  font-size: 22px;
+  font-weight: 800;
+  pointer-events: none;
+}
+.count-knob b { display: block; }
+#count:not(.dragging) .count-knob, #count:not(.dragging) .count-fill { transition: left .28s cubic-bezier(.3, 1.5, .5, 1), width .28s cubic-bezier(.3, 1.5, .5, 1); }
+#count.dragging .count-knob { scale: 1.08; }
 #names { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .name svg { width: 34px; height: 34px; flex: none; }
@@ -205,7 +231,9 @@ h1 br { display: block; }
 .money .coin { width: 1.35em; height: 1.35em; flex: none; }
 .hint b { vertical-align: middle; }
 .hint b + .money { margin-left: .5em; }
-#account-form:not([hidden]), #name-form { display: contents; }
+#account-form:not([hidden]), #name-form, #email-form:not([hidden]), #code-form:not([hidden]) { display: contents; }
+#code-to { margin: 0 0 10px; overflow-wrap: anywhere; }
+#email-code { letter-spacing: .3em; }
 .providers { display: grid; gap: 10px; width: min(100%, 400px); flex: none; }
 .providers:empty { display: none; }
 .provider {
@@ -220,6 +248,7 @@ h1 br { display: block; }
 }
 .provider svg { width: 22px; height: 22px; }
 .provider.apple { color: #fff; background: #000; }
+.provider.email { color: var(--rose); background: var(--cream); box-shadow: inset 0 0 0 2px var(--pink-deep); }
 .provider.google { color: #1f1f1f; background: #fff; box-shadow: inset 0 0 0 1.5px #747775; }
 .provider:disabled { opacity: .55; }
 #me-connect { display: grid; justify-items: center; gap: 10px; width: 100%; flex: none; }
@@ -703,4 +732,5 @@ h2 { font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--rose); }
   .how-art *, #how-sheet .card, #how-sheet .steps li { animation: none !important; }
   .mini-dice .mini-face:first-child, .rolling .talk-die:first-child, .plus { opacity: 1; }
   .mini-chip { transform: rotateY(180deg); }
+  #count .count-knob, #count .count-fill { transition: none !important; }
 }

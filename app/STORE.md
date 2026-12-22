@@ -9,12 +9,13 @@ What is left before the game can go live, and what to answer in App Store Connec
    - iOS, with the bundle ID below
 
    Put both IDs in `config.js` (`googleWeb`, `googleIos`) and in `server/lib/identity.js` (`audience` of google). Until then the Google button stays hidden.
-2. **Apple sign-in.** Xcode adds the capability to the app when it signs it. For the website, make a Services ID (domain `marlonsteiner.github.io`, return URL as above) and put it in `config.js` (`appleWeb`) and `identity.js` (`audience` of apple).
-3. **Apple key.** Apple requires that deleting an account also ends its Apple sign-in. In the developer account, make a key for Sign in with Apple and add `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_KEY` (the .p8 text) to the Vercel project `memory-chiess-accounts`.
-4. **Ads.** In AdMob, add the app and a Rewarded ad unit. Put their IDs in Xcode: App target, Build Settings, `ADMOB_APP_ID` and `ADMOB_REWARDED_UNIT`, **Release only**. Debug keeps Google's test ads, so never tap real ads on your own phone. Without a real ad unit a release build has no ads. Under Privacy & messaging, publish the European consent message.
-5. **Server and website.** Deploy `server/`, then push. A day later, clear `stakes/` and `games/` from before the deploy in the Blob store: those old bet records still carry player names.
-6. **Bundle ID:** `io.github.marlonsteiner.memorychiess`. It can't change after the first upload.
-7. In `app/`: `npm run sync`, `npm run open`, then Product, Archive, Distribute App. Every later upload needs a higher build number.
+2. **Email sign-in.** Make a free account at resend.com, add and verify a domain you own, and make an API key. Add `RESEND_API_KEY` and `MAIL_FROM` (for example `Memory Chiess <code@yourdomain>`) to the Vercel project `memory-chiess-accounts`, deploy, then set `email: true` in `config.js`. Until then the email button stays hidden.
+3. **Apple sign-in.** Xcode adds the capability to the app when it signs it. For the website, make a Services ID (domain `marlonsteiner.github.io`, return URL as above) and put it in `config.js` (`appleWeb`) and `identity.js` (`audience` of apple).
+4. **Apple key.** Apple requires that deleting an account also ends its Apple sign-in. In the developer account, make a key for Sign in with Apple and add `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_KEY` (the .p8 text) to the Vercel project `memory-chiess-accounts`.
+5. **Ads.** In AdMob, add the app and a Rewarded ad unit. Put their IDs in Xcode: App target, Build Settings, `ADMOB_APP_ID` and `ADMOB_REWARDED_UNIT`, **Release only**. Debug keeps Google's test ads, so never tap real ads on your own phone. Without a real ad unit a release build has no ads. Under Privacy & messaging, publish the European consent message.
+6. **Server and website.** Deploy `server/`, then push. A day later, clear `stakes/` and `games/` from before the deploy in the Blob store: those old bet records still carry player names.
+7. **Bundle ID:** `io.github.marlonsteiner.memorychiess`. It can't change after the first upload.
+8. In `app/`: `npm run sync`, `npm run open`, then Product, Archive, Distribute App. Every later upload needs a higher build number.
 
 ## Listing
 
@@ -31,6 +32,7 @@ What is left before the game can go live, and what to answer in App Store Connec
 
 **Linked to the user**, for **App Functionality**, not for tracking:
 
+- Contact Info, Email Address (only for players who sign in with email; the server keeps it scrambled, Resend sends the code)
 - Identifiers, User ID (the player name, and the scrambled Google or Apple ID)
 - User Content, Gameplay Content (coins and bets)
 

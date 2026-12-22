@@ -62,12 +62,58 @@ let online = null;    // { code, me, host, seq, status, lobby, room, joining }; 
 
 const show = Stage.show;
 
+// The player count is a little slider: drag the knob, tap a number, or use the arrow keys.
+// While a finger drags, only the knob changes; the name fields follow when it lets go, so nothing jumps under it.
+function setCount(n) {
+  n = Math.min(4, Math.max(2, n));
+  const slider = $('#count');
+  const knob = slider.querySelector('.count-knob b');
+  if (knob.textContent !== String(n) && !matchMedia('(prefers-reduced-motion: reduce)').matches) knob.animate([{ scale: 1.3 }, { scale: 1 }], { duration: 220, easing: 'cubic-bezier(.3, 1.6, .5, 1)' });
+  knob.textContent = n;
+  slider.setAttribute('aria-valuenow', n);
+  slider.setAttribute('aria-valuetext', `${n} players`);
+  if (!slider.classList.contains('dragging')) slider.style.setProperty('--at', (n - 2) / 2);
+  if (n !== playerCount && !slider.classList.contains('dragging')) { playerCount = n; renderNames(); }
+}
+
+function countSlider() {
+  const slider = $('#count');
+  const at = (e) => {
+    const box = slider.getBoundingClientRect();
+    const knob = slider.querySelector('.count-knob').offsetWidth;
+    return Math.min(1, Math.max(0, (e.clientX - box.left - knob / 2) / (box.width - knob)));
+  };
+  const follow = (e) => {
+    const where = at(e);
+    slider.style.setProperty('--at', where);
+    setCount(2 + Math.round(where * 2));
+  };
+  slider.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    slider.setPointerCapture(e.pointerId);
+    slider.classList.add('dragging');
+    follow(e);
+  });
+  slider.addEventListener('pointermove', (e) => { if (slider.classList.contains('dragging')) follow(e); });
+  const drop = () => {
+    if (!slider.classList.contains('dragging')) return;
+    slider.classList.remove('dragging');
+    setCount(+slider.getAttribute('aria-valuenow'));
+    slider.style.setProperty('--at', (playerCount - 2) / 2);
+  };
+  slider.addEventListener('pointerup', drop);
+  slider.addEventListener('pointercancel', drop);
+  slider.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    const to = e.key === 'Home' ? 2 : e.key === 'End' ? 4 : step ? playerCount + step : null;
+    if (to === null) return;
+    e.preventDefault();
+    setCount(to);
+  });
+  setCount(playerCount);
+}
+
 function renderNames() {
-  for (const b of document.querySelectorAll('[data-count]')) {
-    const on = +b.dataset.count === playerCount;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-checked', on);
-  }
   $('#names').innerHTML = BUDDIES.slice(0, playerCount).map((p, i) =>
     `<label class="name">${Art.buddy(p, 50 + i)}<input data-i="${i}" maxlength="10" autocomplete="off" autocorrect="off"
       aria-label="Name of player ${i + 1}" placeholder="Player ${i + 1}"></label>`).join('');
@@ -135,9 +181,10 @@ function usePassword(on) {
 
 const LOGOS = {
   apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17.05 12.54c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.1-2.01-3.77-2.04-1.6-.16-3.13.94-3.94.94-.82 0-2.07-.92-3.4-.9-1.75.03-3.37 1.02-4.27 2.58-1.82 3.16-.46 7.84 1.31 10.4.87 1.26 1.9 2.67 3.26 2.62 1.31-.05 1.8-.85 3.38-.85 1.58 0 2.03.85 3.41.82 1.41-.02 2.3-1.28 3.16-2.55 1-1.46 1.41-2.88 1.43-2.95-.03-.01-2.75-1.06-2.79-4.16ZM14.46 4.9c.72-.88 1.21-2.09 1.08-3.3-1.04.04-2.3.69-3.05 1.56-.67.78-1.26 2.02-1.1 3.21 1.16.09 2.35-.59 3.07-1.47Z"/></svg>',
+  email: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m3.5 7 8.5 6.5L20.5 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   google: '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
 };
-const brand = (p) => p[0].toUpperCase() + p.slice(1);
+const brand = (p) => (p === 'email' ? 'email' : p[0].toUpperCase() + p.slice(1));
 
 function renderProviders(box, list, words) {
   box.innerHTML = list.map((p) => `<button class="provider ${p}" data-provider="${p}">${LOGOS[p]}${words} ${brand(p)}</button>`).join('');
@@ -159,6 +206,7 @@ function signInFailed(from, wasIn, e) {
 }
 
 async function continueWith(provider) {
+  if (provider === 'email') return openEmail();
   const from = session;
   const wasIn = Account.signedIn;
   const buttons = document.querySelectorAll('.provider');
@@ -195,7 +243,13 @@ async function saveName() {
     proof = null;
     arrive(from, afterAccount);
   } catch (e) {
-    $('#name-error').textContent = e.message;
+    if (proof?.provider === 'email' && e.status === 403) { // the code ran out while a name was picked
+      proof = null;
+      emailFrom = 'account';
+      show('email');
+      emailStep(false);
+      $('#email-error').textContent = 'Your code ran out. Send a new one.';
+    } else $('#name-error').textContent = e.message;
   }
   button.disabled = false;
 }
@@ -211,6 +265,66 @@ async function finishSignIn({ then: to = {}, proof: got, error }) {
   const wasIn = Account.signedIn;
   accountMessage('One moment…');
   try { await useProof(got, from); } catch (e) { signInFailed(from, wasIn, e); }
+}
+
+/* ---------- Continue with email ---------- */
+
+// A code goes to the address; typing it in signs in, makes the account, or connects it to the signed-in one.
+let emailTo = '';
+let emailFrom = 'account';
+
+function emailStep(code) {
+  $('#email-form').hidden = code;
+  $('#code-form').hidden = !code;
+  $('#email-error').textContent = '';
+}
+
+function openEmail() {
+  emailFrom = Account.signedIn ? 'me' : 'account';
+  emailStep(false);
+  show('email');
+}
+
+function leaveEmail() {
+  if (!$('#code-form').hidden) return emailStep(false);
+  if (emailFrom === 'me' && Account.signedIn) openMe();
+  else show('account');
+}
+
+async function sendCode() {
+  const address = $('#email-address').value.trim();
+  const buttons = [$('#send-code'), $('#resend-code')];
+  buttons.forEach((b) => { b.disabled = true; });
+  $('#email-error').textContent = 'One moment…';
+  try {
+    await Account.emailCode(address);
+    emailTo = address;
+    $('#code-to').textContent = address;
+    $('#email-code').value = '';
+    emailStep(true);
+    $('#email-code').focus();
+  } catch (e) {
+    if (e.status === 429 && address === emailTo) emailStep(true); // a code is already on its way to this address
+    $('#email-error').textContent = e.message;
+  }
+  buttons.forEach((b) => { b.disabled = false; });
+}
+
+async function checkCode() {
+  const pin = $('#email-code').value.replace(/\D/g, '');
+  if (pin.length !== 6 || $('#check-code').disabled) return;
+  const from = session;
+  const wasIn = Account.signedIn;
+  $('#check-code').disabled = true;
+  $('#email-error').textContent = 'One moment…';
+  try {
+    await useProof({ provider: 'email', email: emailTo, pin }, from);
+  } catch (e) {
+    if (from !== session) return;
+    if (wasIn && !Account.signedIn) withAccount(openMenu);
+    else $('#email-error').textContent = e.message;
+  }
+  $('#check-code').disabled = false;
 }
 
 async function enterAccount(action) {
@@ -1068,9 +1182,7 @@ function init() {
   $('#sky').innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">${stars.map(([x, y, s], i) => Art.sparkle(x, y, s * 0.22, i % 2 ? '#ffffff' : '#ffe9a6', i * 20)).join('')}</svg>`;
 
   document.querySelectorAll('.plus-coin').forEach((el) => { el.innerHTML = `+${Art.coin()}`; });
-  for (const b of document.querySelectorAll('[data-count]')) {
-    b.addEventListener('click', () => { playerCount = +b.dataset.count; renderNames(); });
-  }
+  countSlider();
   $('#play').addEventListener('click', newGame);
   $('#continue').addEventListener('click', () => {
     game = store.get(SAVE_KEY);
@@ -1083,6 +1195,11 @@ function init() {
   $('#account-back').addEventListener('click', openMenu);
   $('#use-password').addEventListener('click', () => { usePassword(true); accountMessage(''); $('#username').focus(); });
   $('#name-form').addEventListener('submit', (e) => { e.preventDefault(); saveName(); });
+  $('#email-form').addEventListener('submit', (e) => { e.preventDefault(); sendCode(); });
+  $('#resend-code').addEventListener('click', sendCode);
+  $('#code-form').addEventListener('submit', (e) => { e.preventDefault(); checkCode(); });
+  $('#email-code').addEventListener('input', () => { if ($('#email-code').value.replace(/\D/g, '').length === 6) checkCode(); });
+  $('#email-back').addEventListener('click', leaveEmail);
   $('#name-back').addEventListener('click', openMenu);
   $('#watch-ad').addEventListener('click', watchAd);
   $('#purse-back').addEventListener('click', openMenu);
@@ -1117,7 +1234,7 @@ function init() {
   });
   $('#again').addEventListener('click', () => {
     if (online) playAgainOnline();
-    else { playerCount = game.players.length; newGame(); }
+    else { setCount(game.players.length); newGame(); }
   });
   $('#to-menu').addEventListener('click', () => {
     if (online) leaveLobby();

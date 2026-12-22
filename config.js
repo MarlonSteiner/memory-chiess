@@ -7,6 +7,7 @@ const Config = {
   googleWeb: '', // Google Cloud, OAuth client of type "Web application"
   googleIos: '', // Google Cloud, OAuth client of type "iOS"
   appleWeb: '', // Apple Developer, a Services ID
+  email: false, // true once the server can send sign-in codes (RESEND_API_KEY and MAIL_FROM on Vercel)
   native: !!window.Capacitor?.isNativePlatform?.(), // true inside the iPhone and iPad app
 };
 

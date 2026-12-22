@@ -19,7 +19,10 @@ const identity = {
   keep: async () => null,
   revoke: async () => {},
 };
-const handle = accounts(store, identity);
+// Emails stay here too: the codes show on the test page instead.
+const inbox = [];
+const mail = { ready: true, send: async (to, code) => { inbox.unshift({ to, code, at: new Date().toLocaleTimeString() }); console.log(`Code for ${to}: ${code}`); } };
+const handle = accounts(store, identity, mail);
 
 const PORT = +process.env.PORT || 4192;
 const HOST = process.env.HOST || '127.0.0.1'; // HOST=0.0.0.0 lets a phone on the same Wi-Fi in
@@ -37,7 +40,7 @@ async function gameFile(path) {
   if (!file.startsWith(GAME) || !TYPES[extname(file)]) return null;
   let data = await readFile(file).catch(() => null);
   if (data && path === '/config.js') {
-    data = String(data).replace(/api: '[^']*'/, "api: '/api/account'").replace("googleWeb: ''", "googleWeb: 'local'").replace("appleWeb: ''", "appleWeb: 'local'");
+    data = String(data).replace(/api: '[^']*'/, "api: '/api/account'").replace("googleWeb: ''", "googleWeb: 'local'").replace("appleWeb: ''", "appleWeb: 'local'").replace('email: false', 'email: true');
   }
   if (data && path === '/signin.js') {
     data = String(data).replace('https://accounts.google.com/o/oauth2/v2/auth', '/pretend/google').replace('https://appleid.apple.com/auth/authorize', '/pretend/apple');
@@ -54,7 +57,7 @@ function pretend(provider, q) {
 }
 
 const players = () => [...files].filter(([p]) => p.startsWith('users/')).map(([p, f]) => ({ id: p.slice(6, -5), ...f.data }));
-const testPage = () => page('Test players', `${players().map((u) => `<form method="post" action="/test/${encodeURIComponent(u.id)}"><button>Empty the purse of ${safe(u.name)} (${u.balance})</button></form>`).join('') || '<p>Nobody has signed in yet.</p>'}<a href="/">Back to the game</a>`);
+const testPage = () => page('Test players', `${players().map((u) => `<form method="post" action="/test/${encodeURIComponent(u.id)}"><button>Empty the purse of ${safe(u.name)} (${u.balance})</button></form>`).join('') || '<p>Nobody has signed in yet.</p>'}<h2>Emails</h2>${inbox.slice(0, 8).map((m) => `<p><b>${safe(m.code)}</b> for ${safe(m.to)}, ${safe(m.at)}</p>`).join('') || '<p>No codes sent yet.</p>'}<a href="/">Back to the game</a>`);
 function emptyPurse(id) {
   const user = files.get(`users/${id}.json`)?.data;
   if (user) Object.assign(user, { balance: 0, adAt: 0 });
@@ -72,6 +75,7 @@ http.createServer(async (req, res) => {
     return res.writeHead(status, head).end(JSON.stringify(json));
   }
   if (pathname.startsWith('/pretend/')) return send(200, 'text/html', pretend(pathname === '/pretend/apple' ? 'Apple' : 'Google', searchParams));
+  if (pathname === '/test/inbox') return send(200, 'application/json', JSON.stringify(inbox));
   if (pathname.startsWith('/test')) {
     if (req.method === 'POST') {
       emptyPurse(decodeURIComponent(pathname.slice(6)));

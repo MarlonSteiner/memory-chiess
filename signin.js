@@ -11,9 +11,10 @@ const SignIn = (() => {
   const random = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const claims = (token) => JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
 
-  const providers = Config.native
+  // Email works the same everywhere: the server sends a code (see emailCode in game.js).
+  const providers = [...(Config.native
     ? ['apple', ...(Config.googleIos ? ['google'] : [])]
-    : ['google', 'apple'].filter((p) => WEB[p].client);
+    : ['google', 'apple'].filter((p) => WEB[p].client)), ...(Config.email ? ['email'] : [])];
 
   // In the app this gives { provider, idToken, code }, or null if the player closed the sheet.
   // On the website the page leaves, and resume() picks up from here when it comes back.
