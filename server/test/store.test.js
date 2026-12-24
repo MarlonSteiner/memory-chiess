@@ -135,6 +135,10 @@ test('a write cut off while someone else changed the file says no, so the caller
   assert.deepEqual(await cutMidWrite('mid2', { n: 3 }), { result: false, after: { n: 3 } });
 });
 
+test('a cut-off write is not taken for its own when someone else wrote the very same data', { skip: !url }, async () => {
+  assert.deepEqual(await cutMidWrite('mid3', { n: 2 }), { result: false, after: { n: 2 } });
+});
+
 test('text jsonb cannot hold is cleaned instead of failing the write', { skip: !url }, async () => {
   const half = 'x'.repeat(5) + '\u{1F600}'.slice(0, 1);
   const odd = { note: `a\u0000b${half}`, [`k\u0000${half}`]: 1, list: [half, 'ok \u{1F600}'] };

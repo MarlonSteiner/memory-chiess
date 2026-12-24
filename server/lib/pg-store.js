@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
 
@@ -28,7 +28,7 @@ const OWN_RANGE = 1_000_000n;
 
 // Thrown when a dropped connection leaves it unknown whether a write landed and the file has moved on since.
 // accounts.js answers it like any other error ("Something went wrong. Try again."), which is safer than guessing.
-export class UnsureWrite extends Error {}
+export class UnsureWrite extends Error { name = 'UnsureWrite'; }
 
 // Postgres jsonb can't hold the NUL character or half of a UTF-16 pair, which JSON.stringify writes as escapes;
 // user text cut with slice() can end in half an emoji. Both are dropped or replaced, in keys as well as values.
@@ -67,8 +67,9 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
       return landed();
     }
   }
-  // The file's version now, and whether it holds exactly `body`.
-  const now = async (path, body) => (await sql()`select version::text as version, data = ${body}::text::jsonb as same
+  // Every write stamps a random writer id, so after a dropped connection a write can tell its own row from
+  // someone else's, even one with the very same data. Here: the file's version now, and whether `writer` wrote it.
+  const now = async (path, writer) => (await sql()`select version::text as version, writer = ${writer}::uuid as mine
     from ${files()} where path = ${path}`)[0];
 
   return {
@@ -79,29 +80,30 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
     },
     // False when the file is already there.
     async create(path, data) {
-      const body = json(data), start = randomInt(1, START_BELOW);
-      const insert = async () => (await sql()`insert into ${files()} (path, data, version)
-        values (${path}, ${body}::text::jsonb, ${start}) on conflict (path) do nothing returning path`).length === 1;
+      const body = json(data), start = randomInt(1, START_BELOW), writer = randomUUID();
+      const insert = async () => (await sql()`insert into ${files()} (path, data, version, writer)
+        values (${path}, ${body}::text::jsonb, ${start}, ${writer}::uuid) on conflict (path) do nothing returning path`).length === 1;
       return again(insert, async () => {
         if (await insert()) return true;
-        // Ours if the file still counts up from the start we chose (another writer's start is a different random number).
-        const row = await now(path, body);
+        // Ours if we wrote it, or if it still counts up from the start we chose and was changed since (another
+        // writer's start is a different random number).
+        const row = await now(path, writer);
         const since = row ? BigInt(row.version) - BigInt(start) : -1n;
-        return since >= 0n && since < OWN_RANGE;
+        return Boolean(row?.mine) || (since >= 0n && since < OWN_RANGE);
       });
     },
     // False when someone changed or removed the file since it was read.
     async update(path, data, etag) {
       if (!/^\d{1,16}$/.test(String(etag))) return false;
-      const body = json(data);
-      const write = async () => (await sql()`update ${files()} set data = ${body}::text::jsonb, version = version + 1, updated_at = now()
-        where path = ${path} and version = ${String(etag)}::bigint returning path`).length === 1;
+      const body = json(data), writer = randomUUID();
+      const write = async () => (await sql()`update ${files()} set data = ${body}::text::jsonb, version = version + 1,
+        updated_at = now(), writer = ${writer}::uuid where path = ${path} and version = ${String(etag)}::bigint returning path`).length === 1;
       return again(write, async () => {
         if (await write()) return true;
-        const row = await now(path, body);
+        const row = await now(path, writer);
         if (!row) return false; // removed: nothing to write to, as before
-        // One step on: ours if it holds our data, otherwise someone else's write came first and ours never landed.
-        if (BigInt(row.version) === BigInt(etag) + 1n) return row.same;
+        // One step on: ours if we wrote it, otherwise someone else's write came first and ours never landed.
+        if (BigInt(row.version) === BigInt(etag) + 1n) return Boolean(row.mine);
         // Further on: ours may have landed and been written over since. Saying no would make the caller apply its
         // change a second time, so stop instead.
         throw new UnsureWrite(`Unsure whether the write to ${path} landed`);
