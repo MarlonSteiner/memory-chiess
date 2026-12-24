@@ -72,10 +72,12 @@ test('a file made again after removal never reuses an old version', { skip: !url
   await store.remove(p('again'));
 });
 
-// Drops the store's own connection, as the pooler or the network sometimes does.
+// Cuts the store's own connection, as the pooler or the network sometimes does. Only that one: the same login
+// may be serving the live API at the same time.
 async function dropConnections() {
+  const pid = await store.connectionId();
   const other = postgres(url, { prepare: false, max: 1, ssl: { rejectUnauthorized: false } });
-  await other`select pg_terminate_backend(pid) from pg_stat_activity where usename = current_user and pid <> pg_backend_pid()`;
+  await other`select pg_terminate_backend(${pid})`;
   await other.end();
 }
 
@@ -99,6 +101,49 @@ test('after a dropped connection every call still answers right, and no write la
   await store.remove(p('drop'));
   await store.remove(p('drop2'));
   assert.equal(await store.read(p('drop')), null);
+});
+
+// Holds the file locked from another session, ends the store's session while its write waits for the lock, then
+// either changes the file itself (`theirs`) or leaves it, and lets go.
+async function cutMidWrite(name, theirs) {
+  await store.create(p(name), { n: 1 });
+  const { etag } = await store.read(p(name));
+  const pid = await store.connectionId();
+  const holder = postgres(url, { prepare: false, max: 1, ssl: { rejectUnauthorized: false } });
+  const cutter = postgres(url, { prepare: false, max: 1, ssl: { rejectUnauthorized: false } });
+  let pending;
+  await holder.begin(async (tx) => {
+    await tx`select 1 from memory_chiess_test.files where path = ${p(name)} for update`;
+    pending = store.update(p(name), { n: 2 }, etag);
+    pending.catch(() => {});
+    await new Promise((r) => setTimeout(r, 1500));
+    await cutter`select pg_terminate_backend(${pid})`;
+    if (theirs) await tx`update memory_chiess_test.files set data = ${JSON.stringify(theirs)}::text::jsonb, version = version + 1 where path = ${p(name)}`;
+  });
+  await Promise.all([holder.end(), cutter.end()]);
+  const result = await pending;
+  const after = (await store.read(p(name))).data;
+  await store.remove(p(name));
+  return { result, after };
+}
+
+test('a session ended in the middle of a write is tried again', { skip: !url }, async () => {
+  assert.deepEqual(await cutMidWrite('mid1'), { result: true, after: { n: 2 } });
+});
+
+test('a write cut off while someone else changed the file says no, so the caller reads again', { skip: !url }, async () => {
+  assert.deepEqual(await cutMidWrite('mid2', { n: 3 }), { result: false, after: { n: 3 } });
+});
+
+test('text jsonb cannot hold is cleaned instead of failing the write', { skip: !url }, async () => {
+  const half = 'x'.repeat(5) + '\u{1F600}'.slice(0, 1);
+  const odd = { note: `a\u0000b${half}`, [`k\u0000${half}`]: 1, list: [half, 'ok \u{1F600}'] };
+  assert.equal(await store.create(p('odd'), odd), true);
+  const { data, etag } = await store.read(p('odd'));
+  assert.deepEqual(data, { note: 'abxxxxx\uFFFD', 'kxxxxx\uFFFD': 1, list: ['xxxxx\uFFFD', 'ok \u{1F600}'] });
+  assert.equal(await store.update(p('odd'), { ...odd, n: 2 }, etag), true);
+  assert.equal((await store.read(p('odd'))).data.n, 2);
+  await store.remove(p('odd'));
 });
 
 test('an unknown schema is refused before connecting', () => {

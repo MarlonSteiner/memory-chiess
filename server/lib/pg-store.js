@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
 
@@ -13,13 +14,32 @@ const SCHEMAS = ['memory_chiess', 'memory_chiess_test'];
 // as the database. It's public; Supabase also offers it under Database settings, SSL.
 const SUPABASE_ROOT = readFileSync(new URL('./supabase-root-2021.crt', import.meta.url), 'utf8');
 
-// A connection the pooler or the network dropped. The query may or may not have reached the database.
+// A connection the pooler or the network dropped, or a session the database or pooler ended (FATAL, or SQLSTATE
+// class 08 or 57P, as the driver's own pool counts them). The query may or may not have reached the database.
 const LOST = new Set(['CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT']);
-const lost = (e) => LOST.has(e?.code) || LOST.has(e?.cause?.code);
+const lost = (e) => LOST.has(e?.code) || LOST.has(e?.cause?.code)
+  || (e instanceof postgres.PostgresError && (e.severity === 'FATAL' || /^(08|57P)/.test(e.code || '')));
 
 // A new file starts at a random version, so a file that was removed and made again never hands out a version an
-// old reader may still hold, and a write based on the old file can't land on the new one.
-const START = 'floor(random() * 4e15)::bigint + 1';
+// old reader may still hold, and a write based on the old file can't land on the new one. Updates count up from
+// there; a create can tell its own file by the start it chose.
+const START_BELOW = 2 ** 47;
+const OWN_RANGE = 1_000_000n;
+
+// Thrown when a dropped connection leaves it unknown whether a write landed and the file has moved on since.
+// accounts.js answers it like any other error ("Something went wrong. Try again."), which is safer than guessing.
+export class UnsureWrite extends Error {}
+
+// Postgres jsonb can't hold the NUL character or half of a UTF-16 pair, which JSON.stringify writes as escapes;
+// user text cut with slice() can end in half an emoji. Both are dropped or replaced, in keys as well as values.
+const fix = (t) => t.toWellFormed().replaceAll('\0', '');
+function clean(key, value) {
+  if (typeof value === 'string') return fix(value);
+  if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).some((k) => fix(k) !== k)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [fix(k), v]));
+  }
+  return value;
+}
 
 // `max` is one connection for a function instance, which serves one request at a time; the local test server,
 // which serves every test browser at once, asks for more.
@@ -35,7 +55,7 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
   }));
   const files = () => sql().identifier(schema, 'files');
   // Sent as plain text and turned into jsonb by Postgres, so the driver never encodes it a second time.
-  const json = (data) => JSON.stringify(data);
+  const json = (data) => JSON.stringify(data, clean);
 
   // When the connection drops, ask once more on a fresh one. A write may have landed the first time: `landed`
   // then checks for it, so a write is never applied twice and never reported as failed when it worked.
@@ -47,9 +67,9 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
       return landed();
     }
   }
-  const holds = async (path, data, version) =>
-    (await sql()`select 1 from ${files()} where path = ${path} and data = ${json(data)}::text::jsonb
-      ${version ? sql()`and version = ${version}::bigint` : sql()``}`).length === 1;
+  // The file's version now, and whether it holds exactly `body`.
+  const now = async (path, body) => (await sql()`select version::text as version, data = ${body}::text::jsonb as same
+    from ${files()} where path = ${path}`)[0];
 
   return {
     async read(path) {
@@ -59,16 +79,33 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
     },
     // False when the file is already there.
     async create(path, data) {
+      const body = json(data), start = randomInt(1, START_BELOW);
       const insert = async () => (await sql()`insert into ${files()} (path, data, version)
-        values (${path}, ${json(data)}::text::jsonb, ${sql().unsafe(START)}) on conflict (path) do nothing returning path`).length === 1;
-      return again(insert, async () => (await insert()) || holds(path, data));
+        values (${path}, ${body}::text::jsonb, ${start}) on conflict (path) do nothing returning path`).length === 1;
+      return again(insert, async () => {
+        if (await insert()) return true;
+        // Ours if the file still counts up from the start we chose (another writer's start is a different random number).
+        const row = await now(path, body);
+        const since = row ? BigInt(row.version) - BigInt(start) : -1n;
+        return since >= 0n && since < OWN_RANGE;
+      });
     },
     // False when someone changed or removed the file since it was read.
     async update(path, data, etag) {
       if (!/^\d{1,16}$/.test(String(etag))) return false;
-      const write = async () => (await sql()`update ${files()} set data = ${json(data)}::text::jsonb, version = version + 1, updated_at = now()
+      const body = json(data);
+      const write = async () => (await sql()`update ${files()} set data = ${body}::text::jsonb, version = version + 1, updated_at = now()
         where path = ${path} and version = ${String(etag)}::bigint returning path`).length === 1;
-      return again(write, async () => (await write()) || holds(path, data, String(BigInt(etag) + 1n)));
+      return again(write, async () => {
+        if (await write()) return true;
+        const row = await now(path, body);
+        if (!row) return false; // removed: nothing to write to, as before
+        // One step on: ours if it holds our data, otherwise someone else's write came first and ours never landed.
+        if (BigInt(row.version) === BigInt(etag) + 1n) return row.same;
+        // Further on: ours may have landed and been written over since. Saying no would make the caller apply its
+        // change a second time, so stop instead.
+        throw new UnsureWrite(`Unsure whether the write to ${path} landed`);
+      });
     },
     async remove(path) {
       await again(() => sql()`delete from ${files()} where path = ${path}`);
@@ -78,6 +115,10 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
       if (!/^[a-z]+\/$/.test(prefix)) throw new Error(`Bad folder ${prefix}`);
       const rows = await again(() => sql()`delete from ${files()} where starts_with(path, ${prefix}) and updated_at < ${before} returning path`);
       return rows.length;
+    },
+    // The database session this store uses (it holds one connection), so a test can cut exactly that one.
+    async connectionId() {
+      return (await sql()`select pg_backend_pid() as pid`)[0].pid;
     },
     async close() {
       await db?.end({ timeout: 5 });
