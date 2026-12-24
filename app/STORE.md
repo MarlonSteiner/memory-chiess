@@ -4,12 +4,12 @@ What is left before the game can go live, and what to answer in App Store Connec
 
 ## Before the first upload
 
-1. **Google sign-in.** In Google Cloud, make a project called Memory Chiess (its name shows on Google's sign-in page), then two OAuth clients with the scope `openid`:
+1. **Google sign-in.** In Google Cloud, make a project called Memochie (its name shows on Google's sign-in page), then two OAuth clients with the scope `openid`:
    - Web application, with the redirect URI `https://marlonsteiner.github.io/memory-chiess/`
    - iOS, with the bundle ID below
 
    Put both IDs in `config.js` (`googleWeb`, `googleIos`) and in `server/lib/identity.js` (`audience` of google). Until then the Google button stays hidden.
-2. **Email sign-in.** Make a free account at resend.com, add and verify a domain you own, and make an API key. Add `RESEND_API_KEY` and `MAIL_FROM` (for example `Memory Chiess <code@yourdomain>`) to the Vercel project `memory-chiess-accounts`, deploy, then set `email: true` in `config.js`. Until then the email button stays hidden.
+2. **Email sign-in.** Make a free account at resend.com, add and verify a domain you own, and make an API key. Add `RESEND_API_KEY` and `MAIL_FROM` (for example `Memochie <code@yourdomain>`) to the Vercel project `memory-chiess-accounts`, deploy, then set `email: true` in `config.js`. Until then the email button stays hidden.
 3. **Apple sign-in.** Xcode adds the capability to the app when it signs it. For the website, make a Services ID (domain `marlonsteiner.github.io`, return URL as above) and put it in `config.js` (`appleWeb`) and `identity.js` (`audience` of apple).
 4. **Apple key.** Apple requires that deleting an account also ends its Apple sign-in. In the developer account, make a key for Sign in with Apple and add `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_KEY` (the .p8 text) to the Vercel project `memory-chiess-accounts`. Do this before anyone signs in with Apple on the live server, TestFlight included. Then sign in with Apple once, delete that account, and check that the game is gone from Settings, Apple Account, Sign in with Apple, and that the Vercel logs show no `apple` error.
 5. **Ads (required).** In AdMob, add the app and a Rewarded ad unit. Put their IDs in Xcode: App target, Build Settings, `ADMOB_APP_ID` and `ADMOB_REWARDED_UNIT`, **Release only**. Right now Release still has Google's sample app ID and no unit, and the app then turns ads off, so a player out of coins could never refill. Debug keeps Google's test ads, so never tap real ads on your own phone. Under Privacy & messaging, publish the European consent message. After archiving, open the archive's Info.plist and check that `GADApplicationIdentifier` doesn't start with `ca-app-pub-3940256099942544` and `RewardedAdUnit` isn't empty.
@@ -22,7 +22,7 @@ What is left before the game can go live, and what to answer in App Store Connec
 
 ## Listing
 
-- **Name:** Memory Chiess
+- **Name:** Memochie
 - **Subtitle:** A cute color memory game
 - **Category:** Games, Board (second: Casual)
 - **Description:** Roll the dice, find a chip of that color, and remember where the others hide. Play with 2 to 4 friends on one iPhone or iPad at the table, or online from your own phones with a room code. Black skips your turn, a match blooms into flowers, and the most chips wins.

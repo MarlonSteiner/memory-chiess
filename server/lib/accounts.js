@@ -48,7 +48,7 @@ const MAILS_PER_HOUR = 300; // code emails from the whole game, so the sender ca
 const COMMON = new Set(('12345678 123456789 1234567890 password password1 password123 qwertyui qwerty123 11111111 00000000 '
   + '12341234 87654321 iloveyou abcd1234 abc12345 1q2w3e4r 1qaz2wsx sunshine princess football baseball letmein1 welcome1 '
   + 'monkey123 dragon123 trustno1 passw0rd superman starwars whatever computer michelle jennifer charlie1 aa123456 '
-  + 'qwertyuiop asdfghjkl zxcvbnm1 memorychiess chiess123 memory123 asdf1234 qazwsxedc 123123123 112233445 '
+  + 'qwertyuiop asdfghjkl zxcvbnm1 memorychiess memochie1 memochie123 chiess123 memory123 asdf1234 qazwsxedc 123123123 112233445 '
   + 'hello123 freedom1 shadow12 master12 killer12 pokemon1 internet 1234qwer q1w2e3r4 qweasdzxc').split(' '));
 
 const hashPassword = async (password, salt) => (await promisify(scrypt)(password, salt, 32)).toString('hex');

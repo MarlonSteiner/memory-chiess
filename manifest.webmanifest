@@ -1,6 +1,6 @@
 {
-  "name": "Memory Chiess",
-  "short_name": "Memory Chiess",
+  "name": "Memochie",
+  "short_name": "Memochie",
   "description": "A cute color memory game for 2 to 4 players.",
   "start_url": "./",
   "scope": "./",

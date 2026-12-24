@@ -1,8 +1,8 @@
-# Memory Chiess
+# Memochie
 
 Fun color memory game for 2 to 4 players that you can play with friends at the table or long distance.
 
-[![Play Memory Chiess](https://img.shields.io/badge/%E2%96%B6%20Play-Memory%20Chiess-f0729c?style=for-the-badge)](https://marlonsteiner.github.io/memory-chiess/)
+[![Play Memochie](https://img.shields.io/badge/%E2%96%B6%20Play-Memochie-f0729c?style=for-the-badge)](https://marlonsteiner.github.io/memory-chiess/)
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/MarlonSteiner/memory-chiess/main/docs/gameplay.gif" width="380" alt="Rolling the dice, finding a matching chip and scoring a point">

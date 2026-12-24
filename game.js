@@ -447,7 +447,7 @@ function renderPurse(status = '') {
   $('#ad-privacy').hidden = !ads?.privacy;
   // Apple wants a way to report a bad ad. The ad's own info button reports to Google; this one reaches us.
   $('#report-ad').hidden = !Config.native || !Config.support;
-  $('#report-ad').href = `mailto:${Config.support}?subject=${encodeURIComponent('Memory Chiess: an ad I want to report')}`;
+  $('#report-ad').href = `mailto:${Config.support}?subject=${encodeURIComponent('Memochie: an ad I want to report')}`;
 }
 
 async function watchAd() {
@@ -1404,9 +1404,9 @@ async function shareRoom() {
   // Inside the iPhone app the page isn't on the web, so invites point to the website.
   const home = location.protocol === 'https:' ? `${location.origin}${location.pathname}` : Config.site;
   const url = `${home}#room=${online.code}`; // after #, so it never reaches a server or a link preview
-  const text = `Play Memory Chiess with me! Room code: ${online.code}`;
+  const text = `Play Memochie with me! Room code: ${online.code}`;
   try {
-    if (navigator.share) await navigator.share({ title: 'Memory Chiess', text, url });
+    if (navigator.share) await navigator.share({ title: 'Memochie', text, url });
     else {
       await navigator.clipboard.writeText(`${text}\n${url}`);
       $('#share-room span').textContent = 'Copied!';
