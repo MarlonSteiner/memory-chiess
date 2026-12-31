@@ -26,7 +26,8 @@ const identity = {
 // Emails stay here too: the codes show on the test page instead.
 const inbox = [];
 const mail = { ready: true, send: async (to, code) => { inbox.unshift({ to, code, at: new Date().toLocaleTimeString() }); console.log(`Code for ${to}: ${code}`); } };
-const handle = accounts(store, identity, mail);
+// A fixed key for this computer only, so links and codes can be filed the way the server files them.
+const handle = accounts(store, identity, mail, { key: process.env.FINGERPRINT_KEY || 'local-only-fingerprint-key-not-secret' });
 
 const PORT = +process.env.PORT || 4192;
 const HOST = process.env.HOST || '127.0.0.1'; // HOST=0.0.0.0 lets a phone on the same Wi-Fi in

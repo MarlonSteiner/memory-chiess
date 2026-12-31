@@ -30,11 +30,11 @@ Tap Online, create a room and share the 5-letter code or invite link. Up to 4 pl
 
 Online play needs an account: continue with Google, Apple or email (a six-digit code), or use a name and password. New players get 100'000 coins of play money. The host picks the bet in the lobby, from 1'000 up in steps of 500, and never above what the poorest player has. Winners share all the bets. A game that isn't finished costs nobody anything. Out of coins? In the iPhone app, three short ads fill the purse again.
 
-Phones connect through HiveMQ's free public MQTT relay, so there is no server to run. Room data is encrypted with a key made from the room code, and rooms disappear from the relay after a day. The relay has no uptime guarantee; swapping it means changing `net.js`.
+Phones connect through HiveMQ's free public MQTT relay, so there is no server to run. Room data is encrypted with a long secret that the accounts server gives only to signed-in players with the room code, and rooms disappear from the relay after a day. The relay has no uptime guarantee; swapping it means changing `net.js`.
 
 ## Accounts server
 
-`server/` is a small Vercel function that keeps accounts and balances in a Postgres table at Supabase, reachable only by the server's own database login (`DATABASE_URL`). Passwords are stored as scrypt hashes, Google and Apple sign-ins as a scrambled ID number, and email sign-ins as a scrambled fingerprint of the address. The codes go out through Resend. `npm test` checks the rules; `npm run local` runs the whole game on your computer with pretend sign-ins and nothing saved (with `DATABASE_URL` set it uses the database's test table instead, and `node --test test/store.test.js` checks the store there). The result of a game is reported by the players' phones, so a player could fake a win against the people in their own game, but nobody can be charged for a game they didn't join.
+`server/` is a small Vercel function that keeps accounts and balances in a Postgres table at Supabase, reachable only by the server's own database login (`DATABASE_URL`). Passwords are stored as scrypt hashes, Google and Apple sign-ins as a keyed scramble (HMAC with `FINGERPRINT_KEY`) of the ID number, and email sign-ins as a keyed scramble of the address, never the address itself. The codes go out through Resend. A daily cleanup (`api/cleanup.js`) removes old counters, codes, rooms and bets, and accounts nobody used for two years. `npm test` checks the rules; `npm run local` runs the whole game on your computer with pretend sign-ins and nothing saved (with `DATABASE_URL` set it uses the database's test table instead, and `node --test test/store.test.js` checks the store there). The result of a game is reported by the players' phones, so a player could fake a win against the people in their own game, but nobody can be charged for a game they didn't join.
 
 ## iPhone app
 
@@ -53,3 +53,7 @@ python3 -m http.server 4180
 ```
 
 Plain HTML, CSS and JavaScript, no build step. All the art is SVG, in `art.js` and `drawings.js` (the characters, from `docs/art`).
+
+## Privacy, terms and licenses
+
+[privacy.html](privacy.html) is the privacy policy, [terms.html](terms.html) the terms of use, and [licenses.html](licenses.html) lists the third-party code the website and app bundle (MQTT.js in `vendor/`, Capacitor and the Google ads SDKs in the app). Update them when the game starts handling data differently or bundles new code.

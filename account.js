@@ -40,6 +40,13 @@ const Account = (() => {
     return got;
   }
 
+  async function keepToken(action, body) {
+    const token = me?.token;
+    const got = await call(action, body);
+    if (typeof got.token === 'string' && token && me?.token === token) remember({ ...me, token: got.token });
+    return got;
+  }
+
   return {
     get id() { return me?.id; },
     get name() { return me?.name; },
@@ -64,6 +71,9 @@ const Account = (() => {
       if (token) fetch(Config.api, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ action: 'signout' }), keepalive: true }).catch(() => {});
     },
     async remove(confirm) { await call('delete', confirm); remember(null); },
+    // Both end every other sign-in. If the server hands this phone a fresh token, it is kept.
+    signOutOthers: () => keepToken('signOutOthers', {}),
+    changePassword: (password, newPassword) => keepToken('changePassword', { password, newPassword }),
     // A watched ad is written down before it is reported, so a lost connection can't lose it.
     get adWaiting() { return !!me?.pendingAd; },
     watchedAd() { if (me) remember({ ...me, pendingAd: crypto.randomUUID() }); },

@@ -31,9 +31,16 @@
   <a class="back" href="./">‹ Back to the game</a>
   <main>
     <h1>Privacy</h1>
-    <p class="date">Memochie · Last updated December 25, 2026</p>
+    <p class="date">Memochie · Last updated January 1, 2027</p>
 
-    <p>Memochie is a free game made by Marlon Steiner. The game itself has no tracking and no analytics, and nothing about you is sold. The only ads are in the iPhone and iPad app, and only if you choose to watch them.</p>
+    <p>Memochie is a free game. The game itself has no tracking and no analytics, and nothing about you is sold. The only ads are in the iPhone and iPad app, and only if you choose to watch them.</p>
+
+    <h2>Who is responsible</h2>
+    <p>Marlon Steiner<br>
+      <!-- TODO street address -->
+      St. Gallen, Switzerland<br>
+      <a href="mailto:contact@flowton.io">contact@flowton.io</a></p>
+    <p>This policy follows the Swiss Federal Act on Data Protection (nFADP) and, for players in the EU, the GDPR.</p>
 
     <h2>Playing on one phone</h2>
     <p>A local game needs no account. The game remembers player names and an unfinished game on your device only. Nothing is sent anywhere.</p>
@@ -43,49 +50,73 @@
     <ul>
       <li>the player name you picked,</li>
       <li>if you continue with Google or Apple: the ID number they give the game for you, scrambled. The game never asks them for your email address or real name,</li>
-      <li>if you continue with email: only a scrambled fingerprint of your address, never the address itself. To check that it's yours, the game sends a six-digit code to it through Resend, an email service, which keeps a record of sent emails for a limited time. </li>
+      <li>if you continue with email: only a keyed fingerprint of your inbox (an HMAC made with a secret only the server knows), never the address itself. It is kept until the account is deleted,</li>
       <li>if you use a password: the password, scrambled so it can't be read back (a salted scrypt hash),</li>
       <li>with Apple: a key that ends the sign-in at Apple when you delete your account,</li>
       <li>your coins, how many ads you watched towards a refill, and the bets of games you played, filed under a scrambled code instead of your name,</li>
       <li>the online rooms you opened or joined, with the secret that encrypts them and the public half of each player's signing key for that room,</li>
-      <li>to stop abuse: how often new accounts, wrong passwords, wrong room codes and sign-in codes came from your internet address. These counters hold only times, filed under a fingerprint (hash) of the address. That fingerprint isn't truly anonymous, so they are deleted after a day.</li>
+      <li>to stop abuse: how often new accounts, wrong passwords, wrong room codes, new rooms and games, and sign-in codes came from your internet address or account. These counters hold only times, filed under a fingerprint (hash) of the address or player name. That fingerprint isn't truly anonymous, so they are deleted once they haven't been used for a day.</li>
     </ul>
-    <p>The coins are play money. They can't be bought, paid out or traded.</p>
-    <p>This is kept in a database at Supabase, in Singapore. The game's small server runs on Vercel. Like most hosting services, Vercel briefly logs technical details of each request, such as your IP address.</p>
+    <p>The coins are play money. They have no value and can't be bought, sold, paid out or traded. The <a href="terms.html">terms of use</a> say more.</p>
     <p>Your phone keeps a sign-in key so you don't have to sign in every time. It stops working after 180 days, and signing out ends it on the server too.</p>
 
+    <h2>Signing in with email</h2>
+    <p>To check that an address is yours, the server sends it a 6-digit code from code@flowton.io through Resend, an email service. Your address goes to Resend only to deliver that email; the game's server doesn't keep it. A code works for 10 minutes, and the record of it (only times and scrambles, never the address or the code) is removed once it hasn't been used for a day. Resend keeps a record of sent emails for a limited time under its own policy.</p>
+
     <h2>Online rooms</h2>
-    <p>The moves of an online game travel through HiveMQ's public MQTT relay. They are encrypted with a long secret that the game's server gives only to signed-in players who have the room code, so the relay and anyone listening to it can't read them. They include only the players' names, their coins, a random number for each phone and the game itself, and disappear from the relay within a day. Each phone signs its moves with a key made for that room, so nobody can send moves in someone else's name; the private half stays on the phone and is deleted after two days. Only share the room code with the people you play with. While you're connected, HiveMQ sees your IP address.</p>
+    <p>The moves of an online game travel through HiveMQ's public MQTT relay. They are encrypted with a long secret that the game's server gives only to signed-in players who have the room code, so the relay and anyone listening to it can't read them. They include only the players' names, their coins, a random number for each phone and the game itself, and disappear from the relay within a day. Each phone signs its moves with a key made for that room, so nobody can send moves in someone else's name; the private half stays on the phone, and keys older than two days are deleted the next time it opens or joins a room. Only share the room code with the people you play with. While you're connected, HiveMQ sees your IP address.</p>
 
     <h2>Ads in the app</h2>
     <p>If you run out of coins, the iPhone and iPad app offers three short video ads for a refill. To report an ad, use its own info button, or <b>Report an ad</b> on the same screen. They come from Google AdMob. Nothing is sent to AdMob until you open the refill screen.</p>
-    <p>The game asks Google for non-personalized ads only, so they aren't based on what you do in other apps. To show ads, count them and prevent fraud, Google still receives technical details such as your IP address, device type and how the ad was used. Where the law asks for it, you choose first, and you can change your mind under <b>Ad privacy choices</b> on the same screen. More in <a href="https://policies.google.com/technologies/partner-sites">how Google uses this data</a>.</p>
+    <p>The game asks Google for non-personalized ads only, so they aren't based on what you do in other apps. The app never asks to track you, so iOS doesn't give Google the advertising ID. To show ads, count them and prevent fraud, Google still receives technical details such as your IP address, device type and how the ad was used. Where the law asks for it, you choose first, and you can change your mind at any time under <b>Ad privacy choices</b> on the same screen. More in <a href="https://policies.google.com/technologies/partner-sites">how Google uses this data</a>.</p>
 
-    <h2>Deleting your account</h2>
-    <p>Open the game, tap your name on the start screen, confirm with your password or player name, and tap <b>Delete my account</b>. Your name, sign-in and coins are removed from the server right away, and the records of your bets within three days.</p>
-    <p>Forgot your password? If email, Google or Apple is connected to the account, continue with it and delete the account yourself.</p>
-    <p data-support-only hidden>If not, write to <a data-support></a> with your player name. Without the password the game can't check who you are, so an account is only deleted when it is certain it's yours.</p>
+    <h2>Why the game may use your data</h2>
+    <ul>
+      <li>Your account, online rooms, bets and sign-in emails: to provide the game you asked for (a contract; GDPR article 6(1)(b)).</li>
+      <li>The counters against abuse and the request logs: to keep the game safe and working (a legitimate interest; GDPR article 6(1)(f)).</li>
+      <li>Ads: your consent where the law asks for it (GDPR article 6(1)(a)), which you can withdraw under <b>Ad privacy choices</b>. Elsewhere, a legitimate interest in paying for the free game (GDPR article 6(1)(f)).</li>
+    </ul>
+    <p>You don't have to give any data: local games need none. Online games need an account, and without one they can't be played.</p>
+    <p>Under the Swiss nFADP, the game handles your data only for these purposes and only as much as they need.</p>
+
+    <h2>Who else handles data, and where</h2>
+    <ul>
+      <li><b>Supabase</b> (Supabase Inc., USA): the database, on servers in Singapore.</li>
+      <li><b>Vercel</b> (Vercel Inc., USA): the game's small server, which runs in Singapore. Like most hosting services, Vercel briefly logs technical details of each request, such as your IP address.</li>
+      <li><b>Resend</b> (USA): the sign-in emails, sent from its Tokyo, Japan region.</li>
+      <li><b>GitHub Pages</b> (GitHub Inc., USA): hosts the website, and like any web host sees your IP address when you load it.</li>
+      <li><b>HiveMQ</b> (HiveMQ GmbH, Germany): the public room relay. It sees IP addresses and encrypted messages it can't read. It is a free public service, used without a contract.</li>
+      <li><b>Apple and Google</b> (USA and Ireland): signing in, if you choose them.</li>
+      <li><b>Google AdMob</b> (Google, USA and Ireland): the ads in the iPhone and iPad app.</li>
+    </ul>
+    <p>Singapore, the USA and Japan are not all recognised by Switzerland as protecting data well enough. For Supabase, Vercel and Resend, these transfers rely on the standard contractual clauses in their data processing agreements. Google, Apple and GitHub decide themselves how they use the technical data they receive, under their own privacy policies.</p>
 
     <h2>How long data is kept</h2>
     <ul>
-      <li>Your account: until you delete it.</li>
-      <li>Sign-in codes stop working after 10 minutes. The code files and the counters against abuse hold only times and scrambles, and are removed once nobody has used them for a day.</li>
-      <li>Rooms: the code works for a day; the room's record is removed after two. Room moves on the relay: one day.</li>
-      <li>Bets and game results: three days.</li>
-      <li>Request logs at Vercel, sent-email records at Resend and data at Google AdMob: as long as their own policies say, which is short for logs.</li>
+      <li>Your account: until you delete it, or two years after your last sign-in or game.</li>
+      <li>Sign-in codes stop working after 10 minutes. The code records and the counters against abuse hold only times and scrambles, and are removed once they haven't been used for a day.</li>
+      <li>Rooms: the code works for a day; the room's record is removed two days after it last changed. Room moves on the relay: one day.</li>
+      <li>Bets and game results: three days after they last changed.</li>
+      <li>A daily cleanup does the removing, so something can stay up to a day longer than listed here.</li>
+      <li>Request logs at Vercel, sent-email records at Resend and data at Google AdMob: as long as their own policies say.</li>
     </ul>
 
-    <h2>Who else handles data</h2>
-    <p>GitHub (hosts the website, and like any web host sees your IP address when you load it), Vercel (the server), Supabase (the database), Resend (the sign-in emails), HiveMQ (the room relay), Apple and Google (signing in) and Google AdMob (the ads) only get what they need for the jobs above. They must protect it at least as well as this policy does.
+    <h2>Deleting your account</h2>
+    <p>Open the game, tap your name on the start screen, confirm with your password or player name, and tap <b>Delete my account</b>. Your account, sign-in and coins are removed from the server right away. Your player name can stay in the records of rooms for up to two days and of games for up to three days, then those go too.</p>
+    <p>Forgot your password? If email, Google or Apple is connected to the account, continue with it and delete the account yourself. If not, write to <a href="mailto:contact@flowton.io">contact@flowton.io</a> with your player name. Without the password the game can't check who you are, so an account is only deleted when it is certain it's yours.</p>
+
+    <h2>Accounts made before December 24, 2026</h2>
+    <p>These were stored at Vercel Blob (Vercel Inc., USA). Vercel has locked that store until mid-January 2027; then it will be deleted. Until then those old accounts can't be signed in to or changed. Write to <a href="mailto:contact@flowton.io">contact@flowton.io</a> about them.</p>
+
+    <h2>Your rights</h2>
+    <p>You can ask to see the data about you, have it corrected or deleted, limit its use, get it in a portable form, object to its use, and withdraw your consent at any time. Write to <a href="mailto:contact@flowton.io">contact@flowton.io</a>. You can also complain to the Swiss Federal Data Protection and Information Commissioner (<a href="https://www.edoeb.admin.ch">edoeb.admin.ch</a>) or, if you live in the EU, to the data protection authority where you live.</p>
 
     <h2>Children</h2>
-    <p>The game doesn't ask for anyone's age, real name, location or contacts. An email address is only needed if you choose to sign in with it. The App Store rates the app 18+, because online games are played for (play money) coins.</p>
+    <p>The game doesn't ask for anyone's age, real name, location or contacts. An email address is only needed if you choose to sign in with it. Online games with bets are for players 18 and older, and the App Store rates the app 18+, because online games are played for (play money) coins.</p>
 
     <h2>Questions</h2>
-    <p data-support-only hidden>Write to <a data-support></a>.</p>
-    <p>You can also ask on the game's page: <a href="https://github.com/MarlonSteiner/memory-chiess/issues">github.com/MarlonSteiner/memory-chiess/issues</a>.</p>
+    <p>Write to <a href="mailto:contact@flowton.io">contact@flowton.io</a>. You can also ask on the game's page: <a href="https://github.com/MarlonSteiner/memory-chiess/issues">github.com/MarlonSteiner/memory-chiess/issues</a>.</p>
+    <p><a href="terms.html">Terms of use</a> · <a href="licenses.html">Licenses</a></p>
   </main>
-  <script src="config.js?v=17"></script>
-  <script src="privacy.js"></script>
 </body>
 </html>

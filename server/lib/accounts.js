@@ -1,5 +1,5 @@
 // Accounts and bets. The store is passed in, so the same rules run on Vercel and in local tests.
-import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const START_BALANCE = 100000;
@@ -9,29 +9,40 @@ const MAX_SESSIONS = 5;
 const ADS_FOR_REFILL = 3;
 const AD_GAP_MS = 5000; // no rewarded ad is shorter, so a faster report isn't a watched ad
 const MAX_FAILS = 8;
-const ACCOUNT_FAILS = 40; // wrong passwords from everywhere within an hour, then the account rests for LOCK_MS
+const ACCOUNT_FAILS = 40; // wrong passwords from everywhere within an hour, then the whole account rests (LOCKS)
 const KEEP_SETTLED = 30; // finished games remembered per player, so none is paid twice
 const PAYOUT_MS = 15 * 60 * 1000; // an interrupted payout can be finished this long; must be shorter than 30 games take
 const LOCK_MS = 10 * 60 * 1000;
+// Each lock of the whole account within a day lasts longer than the one before. The count of wrong passwords
+// isn't wiped when a lock starts, so the next wrong one after a lock starts the next, longer lock.
+const LOCKS = [LOCK_MS, 60 * 60 * 1000, 24 * 60 * 60 * 1000];
 const NAME = /^[A-Za-z0-9_-]{3,10}$/;
 const GAME = /^[a-z0-9]{8,32}$/;
 const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z0-9-]{2,}$/; // a bare address, nothing around it
 const CODE_MS = 10 * 60 * 1000; // a code works this long
-const CODE_TRIES = 8; // then it stops working, so six digits can't be guessed
 const RESEND_MS = 30 * 1000;
-const SENDS_PER_HOUR = 5; // per address, so nobody can flood someone's inbox
+const SENDS_PER_HOUR = 5; // per inbox, so nobody can flood someone's inbox
 const SENDS_PER_DAY = 10;
-const CHECKS_PER_DAY = 20; // per address, across all its codes, so guessing slowly over weeks doesn't work either
+// Wrong codes. Six digits can't be guessed in 50 tries a day: the odds are 1 in 20'000 per address and day.
+const GUESSES_HERE = 10; // per address from one place, a day: a stranger guessing locks out only themselves
+const GUESSES_PLACE = 30; // per place across all addresses, an hour (IPv6 by /48)
+const GUESSES_ADDRESS = 50; // per address from everywhere, a day: the backstop against guesses from many places
 const NEW_ACCOUNTS_PER_HOUR = 10; // per phone or computer; a family at one table still fits
-const IP_PER_HOUR = 10; // per phone or computer, so one script can't mail lots of strangers
+const IP_PER_HOUR = 10; // code emails per place, so one script can't mail lots of strangers
+const IP_PER_DAY = 20;
+const MAIL_FAILS = 10; // failed sends per place and hour; they cost nothing else, so this is what bounds them
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const SESSION_MS = 180 * DAY; // a sign-in lasts this long, then the phone asks again
+// An account nobody signed in to or played with for this long is removed by the daily cleanup (see cleanup.js),
+// as the privacy page says: "two years after your last sign-in or game".
+export const IDLE_MS = 730 * DAY;
 const FAILS_PER_PLACE = 8; // wrong passwords for one account from one place, per LOCK_MS
 const FAILS_PER_PLACE_HOUR = 60; // wrong passwords from one place across all accounts, per hour (schools and phone networks share one)
 const NEW_PASSWORD = 8; // the shortest new password
 const ROOM_MS = DAY; // a room code works this long
 const ROOMS_PER_HOUR = 30; // new rooms per account
+const STARTS_PER_HOUR = 60; // new games per account, so nobody can fill the database with them
 const MISSES_PER_HOUR = 20; // wrong room codes per account (and 3x that per place), so codes can't be guessed
 const KEYS_KEPT = 4; // signing keys kept per player and room
 const ROOM_MEMBERS = 12; // different accounts that can open one room over its life
@@ -43,7 +54,11 @@ const STAKE_WINDOW = 2 * 60 * 1000; // bets are placed when the game starts, not
 // A game still open this long after it started is called off. With PAYOUT_MS it stays inside the hour bets are
 // held (STAKE_MS), so a payout never meets a bet whose coins were already freed.
 const DECIDE_MS = 40 * 60 * 1000;
-const MAILS_PER_HOUR = 300; // code emails from the whole game, so the sender can't be used to spam
+// Code emails from the whole game, so the sender can't be used to spam. Resend's free plan sends 100 a day and
+// 3'000 a month, so these stay below it. MAILS_PER_HOUR and MAILS_PER_DAY on the Vercel project raise them on a paid plan.
+const MAILS_PER_HOUR = 30;
+const MAILS_PER_DAY = 80;
+const KEY_LENGTH = 32; // the shortest FINGERPRINT_KEY taken
 // Refused as new passwords: the ones people guess first.
 const COMMON = new Set(('12345678 123456789 1234567890 password password1 password123 qwertyui qwerty123 11111111 00000000 '
   + '12341234 87654321 iloveyou abcd1234 abc12345 1q2w3e4r 1qaz2wsx sunshine princess football baseball letmein1 welcome1 '
@@ -51,8 +66,45 @@ const COMMON = new Set(('12345678 123456789 1234567890 password password1 passwo
   + 'qwertyuiop asdfghjkl zxcvbnm1 memorychiess memochie1 memochie123 chiess123 memory123 asdf1234 qazwsxedc 123123123 112233445 '
   + 'hello123 freedom1 shadow12 master12 killer12 pokemon1 internet 1234qwer q1w2e3r4 qweasdzxc').split(' '));
 
-const hashPassword = async (password, salt) => (await promisify(scrypt)(password, salt, 32)).toString('hex');
+// Passwords are scrambled with scrypt. Each account keeps the cost its scramble was made with (kdf); one
+// without it was made with Node's default (OLD_COST). COST takes about 0.4 s and 128 MB on a laptop, so guessing
+// from a stolen copy of the database is slow. An old scramble is redone at COST at the next sign-in.
+const OLD_COST = { N: 2 ** 14, r: 8, p: 1 };
+const COST = { N: 2 ** 17, r: 8, p: 1 };
+const MAXMEM = 256 * 1024 * 1024; // scrypt needs 128 * N * r bytes
+const hashPassword = async (password, salt, { N, r, p } = OLD_COST) => (await promisify(scrypt)(password, salt, 32, { N, r, p, maxmem: MAXMEM })).toString('hex');
+// Offensive names, refused for new accounts. A name is lowercased, look-alike digits become letters, and then
+// it is refused if it (or a part between _ and -, or it without numbers at the end) is one of WORDS, or if it
+// holds one of PARTS anywhere. PARTS are only words that hide in no ordinary name, so "Scunthorpe",
+// "Cassie" or "Peacock" still work. Words that are also people's names (Dick, Kike, Semen, Hooker) aren't in
+// WORDS, and numbers at the end are a number, not letters, so "Ana1" isn't read as a word.
+const WORDS = new Set(('anal anus asshole bitch blowjob boob boobs chink cock coon cum cunt dildo dyke '
+  + 'fag fags gook jizz nazi nazis nigga nigger penis porn porno pussy rape rapist retard sex '
+  + 'shemale slut sluts sperm spic tits titty tranny twat vagina wank wanker whore').split(' '));
+const PARTS = ['nigger', 'nigga', 'niggr', 'faggot', 'fuck', 'jizz', 'dildo', 'blowjob', 'whore', 'bitch', 'asshole', 'hitler', 'shemale'];
+const LOOKS = { 0: 'o', 3: 'e', 4: 'a', 5: 's', 7: 't', $: 's' };
+// The ways a name can be read: 1 as i and as l, and the other look-alike digits as letters.
+const spellings = (name) => {
+  const plain = name.replace(/[0345$7]/g, (c) => LOOKS[c]);
+  return ['i', 'l'].map((one) => plain.replace(/1/g, one));
+};
+const offensive = (name) => {
+  const lower = name.toLowerCase();
+  const joined = lower.replace(/[_-]/g, '');
+  const parts = lower.split(/[_-]+/);
+  // The whole name and each part between _ and -, each as it is and without the numbers at its end ("cunt69"),
+  // where only the digits left inside are read as letters.
+  const words = [joined, ...parts].flatMap((w) => [w, ...spellings(w.replace(/\d+$/, ''))]);
+  return words.some((w) => WORDS.has(w)) || spellings(joined).some((w) => PARTS.some((p) => w.includes(p)));
+};
+
 const sha = (s) => createHash('sha256').update(s).digest('hex');
+const hmac = (key, s) => createHmac('sha256', key).update(s).digest('hex');
+// A whole number above 0 from the environment, or the default.
+const positive = (value, fallback) => {
+  const n = Number(value);
+  return value && Number.isInteger(n) && n > 0 ? n : fallback;
+};
 // IPv6 hands every home a whole block, so the block counts as one place: a /64, or a /48 where the limit is
 // cheap to abuse from many /64s (sign-in emails).
 const place = (ip, blocks = 4) => {
@@ -71,17 +123,48 @@ const inbox = (address) => {
   return ['gmail.com', 'googlemail.com'].includes(domain) ? `${bare.replace(/\./g, '')}@gmail.com` : `${bare}@${domain}`;
 };
 const userPath = (id) => `users/${id}.json`;
+// Today as a day number. An account notes the last day it was used (seen), so using it writes the account file
+// at most once a day, and the file's last change in the database tells how long it has been idle.
+const today = () => Math.floor(Date.now() / DAY);
 // Bets are filed under a scramble of game and player, so they hold no name once an account is gone.
 const betTag = (game, id) => sha(`${game}:${id}`).slice(0, 32);
-const linkPath = (provider, sub) => `links/${provider}/${sha(sub)}.json`;
-// Codes are filed under a scramble of the address, so the address itself is never kept.
-const codePath = (email) => `codes/${sha(email)}.json`;
 
 class Refusal extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export function accounts(store, identity, mail = { ready: false }) {
+// options.key is the secret for fingerprints (FINGERPRINT_KEY by default); tests pass their own.
+// options.cost is the scrypt cost for new password scrambles (COST by default); tests pass a cheaper one.
+export function accounts(store, identity, mail = { ready: false }, options = {}) {
+  const cost = { ...COST, ...options.cost };
+  let warned = false;
+  const serverKey = () => {
+    const key = options.key ?? process.env.FINGERPRINT_KEY;
+    if (typeof key === 'string' && key.length >= KEY_LENGTH) return key;
+    // Said once in the logs (never the key itself), so a missing key isn't mistaken for a broken sign-in.
+    if (!warned) {
+      warned = true;
+      console.error(`FINGERPRINT_KEY is ${key ? `shorter than ${KEY_LENGTH} characters` : 'not set'}, so sign-in with Google, Apple and email stays off`);
+    }
+    return null;
+  };
+  // Links, codes and the counts per address are filed under a keyed scramble. A plain one could be undone by
+  // trying every known address (or every Google ID) against a copy of the database; this one needs the server's key.
+  // Without the key nothing like that is ever written. The key must never change once set: every link is found by it.
+  const fingerprint = (s) => {
+    const key = serverKey();
+    if (!key) throw new Refusal(503, "Sign-in isn't ready yet.");
+    return hmac(key, s);
+  };
+  // Internet addresses are few enough to try them all, so their counts are keyed too. Until the key is set, password
+  // sign-in keeps working with the plain scramble it had before.
+  const placeTag = (s) => { const key = serverKey(); return key ? hmac(key, s) : sha(s); };
+  const linkPath = (provider, sub) => `links/${provider}/${fingerprint(sub)}.json`;
+  // Codes are filed under a scramble of the inbox, so the address itself is never kept. Deleting an account finds
+  // its code file from the email link, so both use the same scramble.
+  const codePath = (same) => `codes/${fingerprint(same)}.json`;
+  const mailCaps = () => ({ hour: positive(process.env.MAILS_PER_HOUR, MAILS_PER_HOUR), day: positive(process.env.MAILS_PER_DAY, MAILS_PER_DAY) });
+
   // Two phones can write the same account at once, so a lost race reads again and retries.
   // An edit that returns false leaves the account as it is.
   async function change(id, edit) {
@@ -98,6 +181,12 @@ export function accounts(store, identity, mail = { ready: false }) {
     if (typeof username !== 'string' || !NAME.test(username)) {
       throw new Refusal(400, 'Names have 3 to 10 letters or numbers.');
     }
+  }
+
+  // A name for a new account must also not be offensive. Accounts that already have one still sign in.
+  function checkNewName(username) {
+    checkName(username);
+    if (offensive(username)) throw new Refusal(400, 'Please choose another name.');
   }
 
   // Older accounts may have a six-character password, so signing in still takes one.
@@ -126,8 +215,24 @@ export function accounts(store, identity, mail = { ready: false }) {
 
   function newSession(user, id) {
     const secret = randomBytes(24).toString('hex');
+    user.seen = today();
     user.sessions = [...live(user.sessions), { h: sha(secret), at: Date.now() }].slice(-MAX_SESSIONS);
     return `${id}.${secret}`;
+  }
+
+  // A new scramble of a password, at today's cost.
+  async function newHash(password) {
+    const salt = randomBytes(16).toString('hex');
+    return { salt, hash: await hashPassword(password, salt, cost), kdf: { alg: 'scrypt', ...cost } };
+  }
+  // The cost a scramble was made with. Accounts without a password (and unknown names) pay today's cost, so the
+  // answer time doesn't tell them apart.
+  const costOf = (user) => (user.hash ? user.kdf ?? OLD_COST : cost);
+  const stale = (user) => { const k = costOf(user); return k.N !== cost.N || k.r !== cost.r || k.p !== cost.p; };
+  // Always runs a scramble, even for an account without a password.
+  async function matches(user, password) {
+    const given = Buffer.from(await hashPassword(password, user.salt ?? 'none', costOf(user)), 'hex');
+    return !!user.hash && timingSafeEqual(given, Buffer.from(user.hash, 'hex'));
   }
 
   const profile = (user, token) => ({
@@ -151,39 +256,43 @@ export function accounts(store, identity, mail = { ready: false }) {
   }
 
   async function register({ username, password }, ip) {
+    checkNewName(username);
     checkNewPassword(username, password);
     // One place can only make so many accounts, so a script can't fill the store.
-    if (place(ip)) await count(`limits/reg-${sha(place(ip))}.json`, NEW_ACCOUNTS_PER_HOUR, HOUR, new Refusal(429, 'Too many new accounts from here. Try again later.'));
-    const salt = randomBytes(16).toString('hex');
-    const { user, token } = await addUser(username, { salt, hash: await hashPassword(password, salt) });
+    if (place(ip)) await count(`limits/reg-${placeTag(place(ip))}.json`, NEW_ACCOUNTS_PER_HOUR, HOUR, new Refusal(429, 'Too many new accounts from here. Try again later.'));
+    const { user, token } = await addUser(username, await newHash(password));
     return profile(user, token);
   }
 
   // Wrong guesses are counted per account and place, and per place, so a stranger guessing at a name only
-  // locks themselves out. Plenty of guesses from many places lock the account itself for a while.
+  // locks themselves out. A place is an IPv4 address or an IPv6 /48, so one home can't spread over many /64s.
+  // Plenty of guesses from many places lock the account itself, each time longer within a day (LOCKS).
   async function checkPassword(id, user, password, wrong, ip) {
     const busy = new Refusal(429, 'Too many tries. Wait a few minutes.');
-    const here = place(ip);
-    const mine = here && `limits/fail-${sha(`${id}|${here}`)}.json`;
-    const all = here && `limits/fails-${sha(here)}.json`;
-    if (user.lockedUntil > Date.now()) throw busy;
+    const here = place(ip, 3);
+    const mine = here && `limits/fail-${placeTag(`${id}|${here}`)}.json`;
+    const all = here && `limits/fails-${placeTag(here)}.json`;
+    if (user.lockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Try again later.');
     // Every try counts before the password is looked at, so a burst of guesses at once can't slip past the
     // limit. A right password takes its try back.
-    const held = here ? [[mine, await count(mine, FAILS_PER_PLACE, LOCK_MS, busy)], [all, await count(all, FAILS_PER_PLACE_HOUR, HOUR, busy)]] : [];
-    const given = Buffer.from(await hashPassword(password, user.salt ?? 'none'), 'hex');
-    if (user.hash && timingSafeEqual(given, Buffer.from(user.hash, 'hex'))) {
-      await Promise.all(held.map(([path, t]) => uncount(path, t))).catch(() => {});
+    const held = here ? await countAll([[mine, FAILS_PER_PLACE, LOCK_MS, busy], [all, FAILS_PER_PLACE_HOUR, HOUR, busy]]) : [];
+    if (await matches(user, password)) {
+      await giveBack(held);
       return;
     }
     if (user.hash) {
       await change(id, (u) => {
-        if (Date.now() - (u.failAt ?? 0) > HOUR) u.fails = 0;
+        const now = Date.now();
+        if (now - (u.failAt ?? 0) > HOUR) u.fails = 0;
         u.fails = (u.fails ?? 0) + 1;
-        u.failAt = Date.now();
-        if (u.fails >= ACCOUNT_FAILS) {
-          u.fails = 0;
-          u.lockedUntil = Date.now() + LOCK_MS;
-          console.log(JSON.stringify({ event: 'locked', id }));
+        u.failAt = now;
+        // The count stays when a lock starts, so one more wrong password after it starts the next lock. Guesses
+        // that were already on their way when the lock started don't lengthen it.
+        if (u.fails >= ACCOUNT_FAILS && !(u.lockedUntil > now)) {
+          const locks = (u.locks ?? []).filter((t) => now - t < DAY);
+          u.lockedUntil = now + LOCKS[Math.min(locks.length, LOCKS.length - 1)];
+          u.locks = [...locks, now];
+          console.log(JSON.stringify({ event: 'locked', id, times: u.locks.length }));
         }
       }).catch(() => {});
     }
@@ -200,17 +309,22 @@ export function accounts(store, identity, mail = { ready: false }) {
     const wrong = new Refusal(401, 'Wrong name or password.');
     await checkPassword(id, found?.data ?? nobody, password, wrong, ip);
     if (!found) throw wrong;
-    return startSession(id, (u) => { u.fails = 0; u.lockedUntil = 0; });
+    // A scramble made at an older cost is made again at today's, unless the password changed meanwhile.
+    const fresh = stale(found.data) ? await newHash(password) : null;
+    return startSession(id, (u) => {
+      u.fails = 0;
+      u.lockedUntil = 0;
+      if (fresh && u.hash === found.data.hash) Object.assign(u, fresh);
+    });
   }
 
+  // A bare address whose inbox has a name (not just "+tag@..."), lowercased.
   function checkEmail(email) {
     const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    if (address.length > 254 || !EMAIL.test(address)) throw new Refusal(400, 'That email address looks wrong.');
+    if (address.length > 254 || !EMAIL.test(address) || inbox(address).startsWith('@')) throw new Refusal(400, 'That email address looks wrong.');
     return address;
   }
 
-  // Continue with email: a six-digit code goes to the address, and typing it in proves the address is yours.
-  // The answer is the same whether an account exists or not.
   // Counts one more use in a file of times, or refuses when the limit is reached.
   async function count(path, limit, window, refusal) {
     for (let i = 0; i < 6; i++) {
@@ -235,10 +349,28 @@ export function accounts(store, identity, mail = { ready: false }) {
     }
   }
 
+  // Counts in a row; when one refuses, the ones before it are taken back. Returns what giveBack() needs.
+  async function countAll(limits) {
+    const held = [];
+    try {
+      for (const [path, limit, window, refusal] of limits) held.push([path, await count(path, limit, window, refusal)]);
+    } catch (e) {
+      await giveBack(held);
+      throw e;
+    }
+    return held;
+  }
+  const giveBack = (held) => Promise.all(held.map(([path, t]) => uncount(path, t))).catch(() => {});
+
+  // Continue with email: a six-digit code goes to the address, and typing it in proves the address is yours.
+  // The answer is the same whether an account exists or not. Other spellings of one inbox (dots and +tags in
+  // Gmail, +tags anywhere) are one account with one code and one set of limits; the email still goes to the
+  // address as it was typed.
   async function emailCode({ email }, _, ip) {
     const address = checkEmail(email);
-    if (!mail.ready) throw new Refusal(503, "Email sign-in isn't ready yet.");
-    const path = codePath(address);
+    if (!mail.ready || !serverKey()) throw new Refusal(503, "Email sign-in isn't ready yet.");
+    const same = inbox(address);
+    const path = codePath(same);
     const now = Date.now();
     const old = await store.read(path);
     const sent = (old?.data.sent ?? []).filter((t) => now - t < DAY);
@@ -246,71 +378,146 @@ export function accounts(store, identity, mail = { ready: false }) {
     const tooMany = new Refusal(429, 'Too many codes. Try again later.');
     if (sent.length && now - sent[sent.length - 1] < RESEND_MS) throw waiting;
     if (sent.filter((t) => now - t < HOUR).length >= SENDS_PER_HOUR || sent.length >= SENDS_PER_DAY) throw tooMany;
-    const all = await count('limits/mail-all.json', MAILS_PER_HOUR, HOUR, new Refusal(503, 'Email sign-in is busy right now. Try again later.'));
-    try {
-      if (place(ip, 3)) await count(`limits/ip-${sha(place(ip, 3))}.json`, IP_PER_HOUR, HOUR, tooMany);
-      // Other spellings of the same inbox share the limits, and the whole game has a cap too.
-      const same = sha(inbox(address));
-      await count(`limits/inbox-h-${same}.json`, SENDS_PER_HOUR, HOUR, tooMany);
-      await count(`limits/inbox-d-${same}.json`, SENDS_PER_DAY, DAY, tooMany);
-    } catch (e) {
-      // A request refused here sends nothing, so it takes back its share of the game's cap: one place can't use it up.
-      await uncount('limits/mail-all.json', all).catch(() => {});
-      throw e;
+    // The whole game's caps come first, so a full one costs the place nothing. A place that is refused takes back
+    // its share of the game's caps, so one place can't use them up.
+    const busy = new Refusal(503, 'Email sign-in is busy right now. Try again later.');
+    const caps = mailCaps();
+    const here = place(ip, 3);
+    const game = await countAll([
+      ['limits/mail-all.json', caps.hour, HOUR, busy],
+      ['limits/mail-day.json', caps.day, DAY, busy],
+    ]);
+    const local = await countAll(here ? [
+      [`limits/ip-${placeTag(here)}.json`, IP_PER_HOUR, HOUR, tooMany],
+      [`limits/ip-d-${placeTag(here)}.json`, IP_PER_DAY, DAY, tooMany],
+    ] : []).catch(async (e) => { await giveBack(game); throw e; });
+    // A failed send is given back below, so on its own nothing would stop one place from making the server call
+    // Resend again and again with an address it refuses. After a few failures in an hour the place waits.
+    const failed = here && `limits/mail-fail-${placeTag(here)}.json`;
+    if (failed && ((await store.read(failed))?.data.times ?? []).filter((t) => now - t < HOUR).length >= MAIL_FAILS) {
+      await giveBack([...game, ...local]);
+      throw tooMany;
     }
+    // A domain that can't get mail sends nothing, so the game's caps get their share back. The place keeps its
+    // count, so nobody can use the server to look up lots of domains.
+    if (mail.reachable && !await mail.reachable(address).catch(() => true)) {
+      await giveBack(game);
+      throw new Refusal(400, "That email address can't get mail.");
+    }
+    // The code is saved before the email goes out, not after: saving claims the send in the inbox's file (only
+    // one request can write it), so two requests at once can't both get past the wait above. If Resend then
+    // refuses, the request is undone: the code from before works again, the send time goes, and every count it
+    // made is given back, so a failed email costs the player nothing. Only the place's count of failures grows.
     const code = String(randomInt(0, 1e6)).padStart(6, '0');
-    const checks = (old?.data.checks ?? []).filter((t) => now - t < DAY);
-    const file = { hash: sha(`${address}:${code}`), at: now, tries: 0, sent: [...sent, now], checks };
-    if (!(old ? await store.update(path, file, old.etag) : await store.create(path, file))) throw waiting;
+    const file = { hash: fingerprint(`${same}:${code}`), at: now, sent: [...sent, now] };
+    const held = [...game, ...local];
+    const saved = await (old ? store.update(path, file, old.etag) : store.create(path, file)).catch(async (e) => { await giveBack(held); throw e; });
+    if (!saved) {
+      await giveBack(held);
+      throw waiting;
+    }
     try {
       await mail.send(address, code);
     } catch (e) {
       console.error('mail', e.message);
+      await Promise.all([giveBack(held), unsend(path, file.hash, now, old?.data), failed && count(failed, Infinity, HOUR).catch(() => {})]);
       throw new Refusal(502, "Couldn't send the email. Try again in a minute.");
     }
     return { sent: true };
   }
 
-  // Every try counts before the code is looked at, so a burst of guesses can't slip past the limit.
-  async function emailProof(email, pin) {
+  // Takes back a code whose email never went out: the code before it (if any) works again, and its send time goes.
+  async function unsend(path, hash, at, before) {
+    for (let i = 0; i < 6; i++) {
+      const found = await store.read(path).catch(() => null);
+      if (!found) return;
+      const f = found.data;
+      const sent = f.sent ?? [];
+      const next = { ...f, sent: sent.filter((_, k) => k !== sent.indexOf(at)) };
+      if (f.hash === hash) {
+        delete next.hash;
+        delete next.at;
+        if (before?.hash) Object.assign(next, { hash: before.hash, at: before.at });
+      }
+      if (await store.update(path, next, found.etag).catch(() => true)) return;
+    }
+  }
+
+  // Every try counts before the code is looked at, so a burst of guesses can't slip past the limits. Wrong codes
+  // are counted per address and place, so a stranger guessing at someone's address only locks out themselves,
+  // like wrong passwords. One place can't try many addresses either, and an address has a backstop for guesses
+  // spread over many places. A right code takes its try back.
+  async function emailProof(email, pin, ip) {
     const address = checkEmail(email);
-    const path = codePath(address);
+    const same = inbox(address);
     const wrong = new Refusal(403, 'That code is wrong or too old.');
     if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) throw wrong;
-    for (let i = 0; i < 6; i++) {
-      const found = await store.read(path);
-      const f = found?.data;
-      const now = Date.now();
-      const checks = (f?.checks ?? []).filter((t) => now - t < DAY);
-      if (checks.length >= CHECKS_PER_DAY) throw new Refusal(429, 'Too many tries. Try again tomorrow.');
-      if (!f?.hash || now - f.at > CODE_MS || f.tries >= CODE_TRIES) throw wrong;
-      if (!await store.update(path, { ...f, tries: f.tries + 1, checks: [...checks, now] }, found.etag)) continue;
-      if (!timingSafeEqual(Buffer.from(sha(`${address}:${pin}`)), Buffer.from(f.hash))) throw wrong;
-      return { sub: address, client: 'email' };
-    }
-    throw new Refusal(503, 'The server is busy. Try again.');
+    const here = place(ip, 3) || 'unknown';
+    const busy = new Refusal(429, 'Too many tries. Try again later.');
+    const held = await countAll([
+      [`limits/guess-${fingerprint(`${same}|${here}`)}.json`, GUESSES_HERE, DAY, busy],
+      [`limits/guess-ip-${placeTag(here)}.json`, GUESSES_PLACE, HOUR, busy],
+      [`limits/guess-all-${fingerprint(same)}.json`, GUESSES_ADDRESS, DAY, busy],
+    ]);
+    const f = (await store.read(codePath(same)))?.data;
+    const given = Buffer.from(fingerprint(`${same}:${pin}`));
+    const right = typeof f?.hash === 'string' && Date.now() - f.at <= CODE_MS
+      && f.hash.length === given.length && timingSafeEqual(given, Buffer.from(f.hash));
+    if (!right) throw wrong;
+    await giveBack(held);
+    // old: what links made before FINGERPRINT_KEY were filed under (see adopt()).
+    return { sub: same, client: 'email', old: [address, same] };
   }
 
   // A code that did its job stops working. The send times stay, for the limits.
-  async function spendCode(address) {
-    const found = await store.read(codePath(address));
-    if (found) await store.update(codePath(address), { sent: found.data.sent ?? [], checks: found.data.checks ?? [] }, found.etag).catch(() => {});
+  async function spendCode(same) {
+    const path = codePath(same);
+    const found = await store.read(path);
+    if (found) await store.update(path, { sent: found.data.sent ?? [] }, found.etag).catch(() => {});
   }
 
   // Continue with Google, Apple or email. Three outcomes: signs in the player it belongs to, connects it to the
   // player who is already signed in, or (nobody yet) asks for a name and then makes the account.
-  async function enter(body, token) {
+  // Without FINGERPRINT_KEY none of them runs, so a link is never filed under a plain scramble.
+  async function enter(body, token, ip) {
+    if (!serverKey()) throw new Refusal(503, "Sign-in isn't ready yet.");
     const email = body?.provider === 'email';
-    if (email && !token && body.username !== undefined) checkName(body.username); // before it costs a try
-    const who = email ? await emailProof(body.email, body.pin) : await identity.verify(body?.provider, body?.idToken);
+    if (email && !token && body.username !== undefined) checkNewName(body.username); // before it costs a try
+    const who = email ? await emailProof(body.email, body.pin, ip) : await identity.verify(body?.provider, body?.idToken);
     if (!who) throw new Refusal(403, "That sign-in didn't work. Try again.");
     const got = await join(body, token, who);
     if (email && !got.needsName) await spendCode(who.sub);
     return got;
   }
 
+  // Links saved before FINGERPRINT_KEY were filed under a plain scramble of the ID (email ones under the address
+  // as it was typed). The first sign-in since moves such a link to its keyed name, so the player finds their
+  // account again and the plain scramble goes. Stopped halfway, the next sign-in finishes it.
+  async function adopt(provider, path, who) {
+    const now = await store.read(path);
+    if (now && (await store.read(userPath(now.data.id)))?.data.links?.[provider]?.path === path) return;
+    for (const sub of new Set(who.old ?? [who.sub])) {
+      const was = `links/${provider}/${sha(sub)}.json`;
+      const old = await store.read(was);
+      if (!old) continue;
+      const { id } = old.data;
+      // A link the account no longer names is left over from a deleted account, and stays left over.
+      if ((await store.read(userPath(id)))?.data.links?.[provider]?.path !== was) continue;
+      // The new link first, then the account names it, then the old one goes.
+      const linked = now ? await store.update(path, { id }, now.etag) : await store.create(path, { id });
+      if (!linked && (await store.read(path))?.data.id !== id) return;
+      await change(id, (u) => {
+        if (u.links?.[provider]?.path !== was) return false;
+        u.links[provider] = { ...u.links[provider], path };
+      });
+      await store.remove(was);
+      return;
+    }
+  }
+
   async function join({ provider, code, redirect, username }, token, who) {
     const path = linkPath(provider, who.sub);
+    await adopt(provider, path, who);
     const me = token ? await signedIn(token) : null;
     const link = await store.read(path);
     const owner = link && await store.read(userPath(link.data.id));
@@ -338,6 +545,8 @@ export function accounts(store, identity, mail = { ready: false }) {
       return me ? profile(mine) : startSession(id);
     }
     if (!me && mine) throw new Refusal(409, 'That name is taken.');
+    // Only a brand-new account is checked against the blocklist; an existing one above still signs in.
+    if (!me) checkNewName(username);
     const taken = new Refusal(409, 'Your account already has one connected.');
     if (mine?.links?.[provider]) throw taken;
 
@@ -364,6 +573,10 @@ export function accounts(store, identity, mail = { ready: false }) {
     const [id, secret] = String(token).split('.');
     const found = id && secret && NAME.test(id) ? await store.read(userPath(id)) : null;
     if (!found || !live(found.data.sessions).some((s) => s.h === sha(secret))) throw new Refusal(401, 'Please sign in again.');
+    // The first use of the day is written down, so a player who stays signed in and only plays without bets
+    // still counts as active. If it fails, the request goes on: tomorrow's use tries again.
+    const day = today();
+    if (found.data.seen !== day) await change(id, (u) => { if (u.seen === day) return false; u.seen = day; }).catch(() => {});
     return { id, user: found.data };
   }
 
@@ -377,25 +590,45 @@ export function accounts(store, identity, mail = { ready: false }) {
     const { id, user } = await signedIn(token);
     if (user.hash) {
       if (typeof password !== 'string') throw new Refusal(400, 'Type your password to delete your account.');
+      if (password.length > 72) throw new Refusal(403, 'Wrong password.'); // no password is longer
       // Its own count of wrong tries: strangers guessing at the login can't block a signed-in player from deleting.
       await change(id, (u) => {
         if (u.deleteLockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Wait a few minutes.');
         u.deleteFails = (u.deleteFails ?? 0) + 1;
         if (u.deleteFails >= MAX_FAILS) { u.deleteFails = 0; u.deleteLockedUntil = Date.now() + LOCK_MS; }
       });
-      const given = Buffer.from(await hashPassword(password, user.salt), 'hex');
-      if (!timingSafeEqual(given, Buffer.from(user.hash, 'hex'))) throw new Refusal(403, 'Wrong password.'); // not 401, which signs the phone out
+      if (!await matches(user, password)) throw new Refusal(403, 'Wrong password.'); // not 401, which signs the phone out
     } else if (String(name).trim().toLowerCase() !== id) {
       throw new Refusal(403, `Type ${user.name} to delete your account.`);
     }
+    await forget(id, user);
+    return { deleted: true };
+  }
+
+  // Removes an account and what points at it: its sign-in links, its email code, its Apple sign-in. The name is
+  // free again afterwards. With an etag, only if the account file is still the one that was read; false if not.
+  // The account goes first: a link left behind if this stops halfway counts as left over (see join()).
+  async function forget(id, user, etag) {
     const links = Object.values(user.links ?? {});
-    await store.remove(userPath(id));
+    if (await store.remove(userPath(id), etag) === false) return false;
     await Promise.all(links.map(async (l) => {
       if ((await store.read(l.path))?.data.id === id) await store.remove(l.path);
       if (l.path.startsWith('links/email/')) await store.remove(l.path.replace('links/email/', 'codes/')); // same scramble
       if (l.apple) await identity.revoke(l.apple).catch((e) => console.error('apple revoke', e.message));
     }));
-    return { deleted: true };
+    return true;
+  }
+
+  // For the daily cleanup: removes an idle account the way deleting does, unless it was used since the cleanup
+  // listed it (etag is the version it listed). Says whether it was removed.
+  async function expire(path, etag) {
+    const id = /^users\/([A-Za-z0-9_-]{3,10})\.json$/.exec(path)?.[1];
+    if (!id || id !== id.toLowerCase()) return false;
+    const found = await store.read(userPath(id));
+    if (!found || String(found.etag) !== String(etag)) return false;
+    // A day noted in the account itself counts too, in case the file's date in the database was ever reset.
+    if (Number.isInteger(found.data.seen) && (today() - found.data.seen) * DAY < IDLE_MS) return false;
+    return forget(id, found.data, found.etag);
   }
 
   // Three watched ads fill an empty purse. The count is kept here, so closing the app keeps the progress.
@@ -453,7 +686,7 @@ export function accounts(store, identity, mail = { ready: false }) {
       const here = place(ip);
       // Every look counts before the room is looked up, so a burst of guesses at once can't slip past the
       // limit. A right code takes its look back.
-      const limits = [[`limits/miss-${sha(id)}.json`, MISSES_PER_HOUR], ...(here ? [[`limits/miss-ip-${sha(here)}.json`, MISSES_PER_HOUR * 3]] : [])];
+      const limits = [[`limits/miss-${sha(id)}.json`, MISSES_PER_HOUR], ...(here ? [[`limits/miss-ip-${placeTag(here)}.json`, MISSES_PER_HOUR * 3]] : [])];
       const held = [];
       for (const [path, limit] of limits) held.push([path, await count(path, limit, HOUR, tooMany)]);
       const right = async (answer) => { await Promise.all(held.map(([path, t]) => uncount(path, t))).catch(() => {}); return answer; };
@@ -488,6 +721,8 @@ export function accounts(store, identity, mail = { ready: false }) {
         throw new Refusal(400, 'Unknown game.');
       }
       const plan = { room: code, bet, players: ids, at: Date.now(), reports: {} };
+      // Each start makes a game file, so one account can only start so many.
+      await count(`limits/starts-${sha(id)}.json`, STARTS_PER_HOUR, HOUR, new Refusal(429, 'Too many games. Try again later.'));
       if (await store.create(gamePath(game), plan)) return { started: true };
       const had = (await store.read(gamePath(game)))?.data;
       if (had?.room === code && had.bet === bet && JSON.stringify(had.players) === JSON.stringify(ids)) return { started: true };
@@ -608,6 +843,39 @@ export function accounts(store, identity, mail = { ready: false }) {
     return { signedOut: true };
   }
 
+  // Ends every sign-in of this account except the one asking, for a lost or shared phone.
+  async function signOutOthers(_, token) {
+    const { id } = await signedIn(token);
+    const h = sha(String(token).split('.')[1]);
+    await change(id, (u) => { u.sessions = live(u.sessions).filter((s) => s.h === h); });
+    return { ok: true };
+  }
+
+  // A new password needs the old one. Wrong old passwords have their own count, like deleting, so strangers
+  // guessing at the login can't block it. Every other sign-in ends; this phone stays signed in.
+  async function changePassword({ password, newPassword }, token) {
+    const { id, user } = await signedIn(token);
+    if (!user.hash) throw new Refusal(400, 'This account has no password.');
+    if (typeof password !== 'string' || !password) throw new Refusal(400, 'Type your password.');
+    checkNewPassword(user.name, newPassword);
+    // No password is longer than 72, so a longer one is wrong without the slow scramble.
+    if (password.length > 72) throw new Refusal(403, 'Wrong password.');
+    await change(id, (u) => {
+      if (u.passwordLockedUntil > Date.now()) throw new Refusal(429, 'Too many tries. Wait a few minutes.');
+      u.passwordFails = (u.passwordFails ?? 0) + 1;
+      if (u.passwordFails >= MAX_FAILS) { u.passwordFails = 0; u.passwordLockedUntil = Date.now() + LOCK_MS; }
+    });
+    if (!await matches(user, password)) throw new Refusal(403, 'Wrong password.'); // not 401, which signs the phone out
+    const fresh = await newHash(newPassword);
+    const h = sha(String(token).split('.')[1]);
+    await change(id, (u) => {
+      if (u.hash !== user.hash) throw new Refusal(409, 'Your password just changed. Try again.');
+      Object.assign(u, fresh, { passwordFails: 0 });
+      u.sessions = live(u.sessions).filter((s) => s.h === h);
+    });
+    return { ok: true };
+  }
+
   const actions = {
     register: (body, _, ip) => register(body, ip),
     emailCode,
@@ -620,10 +888,12 @@ export function accounts(store, identity, mail = { ready: false }) {
     settle,
     room,
     signout,
+    signOutOthers,
+    changePassword,
   };
 
-  // ip is only used to limit how many emails one phone or computer can ask for.
-  return async function handle(body, token, ip) {
+  // ip is only used for the limits per phone or computer (emails, wrong codes and passwords, new accounts, rooms).
+  async function handle(body, token, ip) {
     const run = Object.hasOwn(actions, body?.action) ? actions[body.action] : null;
     if (!run) return { status: 400, json: { error: 'Unknown request.' } };
     try {
@@ -633,5 +903,7 @@ export function accounts(store, identity, mail = { ready: false }) {
       console.error(e);
       return { status: 500, json: { error: 'Something went wrong. Try again.' } };
     }
-  };
+  }
+  handle.expire = expire; // for the daily cleanup, never reachable from the API
+  return handle;
 }

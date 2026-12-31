@@ -41,9 +41,11 @@ function clean(key, value) {
   return value;
 }
 
-// `max` is one connection for a function instance, which serves one request at a time; the local test server,
-// which serves every test browser at once, asks for more.
-export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STORE_SCHEMA || 'memory_chiess', { max = 1 } = {}) {
+// `max` is the most connections one function instance opens. The Vercel project runs with Fluid compute, so
+// several requests can share an instance at once; 3 lets them run side by side, and with Supabase's 60
+// connections and the session pooler there is room for many instances. The local test server, which serves
+// every test browser at once, asks for more.
+export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STORE_SCHEMA || 'memory_chiess', { max = 3 } = {}) {
   if (!SCHEMAS.includes(schema)) throw new Error(`Unknown store schema ${schema}`);
   let db;
   // Opened on first use, so a cold start that never needs the store never connects. DATABASE_URL points at the
@@ -109,8 +111,18 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
         throw new UnsureWrite(`Unsure whether the write to ${path} landed`);
       });
     },
-    async remove(path) {
-      await again(() => sql()`delete from ${files()} where path = ${path}`);
+    // With an etag, removes the file only if nobody changed it since it was read, and says whether it did.
+    async remove(path, etag) {
+      if (etag === undefined) {
+        await again(() => sql()`delete from ${files()} where path = ${path}`);
+        return true;
+      }
+      if (!/^\d{1,16}$/.test(String(etag))) return false;
+      const drop = async () => (await sql()`delete from ${files()} where path = ${path}
+        and version = ${String(etag)}::bigint returning path`).length === 1;
+      // After a dropped connection: gone means ours went through (or someone removed it first, which is the same).
+      return again(drop, async () => (await drop())
+        || (await sql()`select 1 from ${files()} where path = ${path}`).length === 0);
     },
     // For the daily cleanup: removes the files in a folder that nobody wrote since `before`, and says how many.
     async removeOlder(prefix, before) {
@@ -118,7 +130,16 @@ export function pgStore(url = process.env.DATABASE_URL, schema = process.env.STO
       const rows = await again(() => sql()`delete from ${files()} where starts_with(path, ${prefix}) and updated_at < ${before} returning path`);
       return rows.length;
     },
-    // The database session this store uses (it holds one connection), so a test can cut exactly that one.
+    // For the daily cleanup: up to `limit` files in a folder that nobody wrote since `before`, oldest first, each
+    // with the version it had, so removing it can check nobody wrote it in the meantime.
+    async older(prefix, before, limit) {
+      if (!/^[a-z]+\/$/.test(prefix)) throw new Error(`Bad folder ${prefix}`);
+      const rows = await again(() => sql()`select path, version::text as version from ${files()}
+        where starts_with(path, ${prefix}) and updated_at < ${before} order by updated_at limit ${limit}`);
+      return rows.map((r) => ({ path: r.path, etag: r.version }));
+    },
+    // The database session this store uses, so a test can cut exactly that one. Tests open the store with
+    // { max: 1 }, so every query uses that same session.
     async connectionId() {
       return (await sql()`select pg_backend_pid() as pid`)[0].pid;
     },

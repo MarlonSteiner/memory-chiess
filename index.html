@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 
@@ -74,7 +74,7 @@
     </form>
     <p id="account-error" class="hint" role="status"></p>
     <button id="account-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <a class="link small" href="privacy.html">Privacy</a>
+    <div class="links"><a class="link small" href="privacy.html">Privacy</a><a class="link small" href="terms.html">Terms</a><a class="link small" href="licenses.html">Licenses</a></div>
   </section>
 
   <section id="pick-name" class="screen stack" hidden>
@@ -133,6 +133,13 @@
       <div class="providers" data-providers></div>
     </div>
     <button id="sign-out" class="btn soft">Sign out</button>
+    <button id="sign-out-others" class="btn soft">Sign out other devices</button>
+    <form id="password-form" class="panel" aria-labelledby="password-title">
+      <p class="label" id="password-title">Change password</p>
+      <input id="old-password" class="field" type="password" maxlength="72" autocomplete="current-password" aria-label="Current password" placeholder="Current password">
+      <input id="new-password" class="field" type="password" maxlength="72" autocomplete="new-password" aria-label="New password" placeholder="New password">
+      <button id="change-password" class="btn soft">Change password</button>
+    </form>
     <form id="delete-form" class="panel">
       <label class="label" for="delete-password">Delete account</label>
       <p class="note" id="delete-note"></p>
@@ -141,7 +148,7 @@
     </form>
     <p id="me-error" class="hint" role="status"></p>
     <button id="me-back" class="round" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <a class="link small" href="privacy.html">Privacy</a>
+    <div class="links"><a class="link small" href="privacy.html">Privacy</a><a class="link small" href="terms.html">Terms</a><a class="link small" href="licenses.html">Licenses</a></div>
   </section>
 
   <section id="lobby" class="screen stack" hidden>
@@ -162,6 +169,7 @@
         <button id="bet-up" aria-label="Raise the bet">+</button>
       </div>
     </div>
+    <p class="note">Bets with play coins. 18+.</p>
     <button id="start-room" class="btn with-pic" hidden>Start game</button>
     <p id="lobby-wait" class="hint" hidden></p>
     <button id="lobby-refill" class="btn soft with-pic" aria-label="Get more coins" hidden><img class="pic" src="pics/purse-empty.svg" alt="" draggable="false"><b class="plus-coin"></b></button>
@@ -200,7 +208,7 @@
         <li><span class="how-art" data-art="bet"></span><p>Win the bets<span class="sr"> online. Everyone bets what the host picks, the winner takes it all, and ties split it.</span></p></li>
       </ol>
       <button class="btn" data-close>Got it</button>
-      <a class="link small" href="privacy.html">Privacy</a>
+      <div class="links"><a class="link small" href="privacy.html">Privacy</a><a class="link small" href="terms.html">Terms</a><a class="link small" href="licenses.html">Licenses</a></div>
     </div>
   </div>
 
@@ -219,13 +227,13 @@
     </div>
   </div>
 
-  <script src="config.js?v=17"></script>
-  <script src="drawings.js?v=17"></script>
-  <script src="art.js?v=17"></script>
-  <script src="stage.js?v=17"></script>
-  <script src="net.js?v=17"></script>
-  <script src="account.js?v=17"></script>
-  <script src="signin.js?v=17"></script>
-  <script src="game.js?v=17"></script>
+  <script src="config.js?v=18"></script>
+  <script src="drawings.js?v=18"></script>
+  <script src="art.js?v=18"></script>
+  <script src="stage.js?v=18"></script>
+  <script src="net.js?v=18"></script>
+  <script src="account.js?v=18"></script>
+  <script src="signin.js?v=18"></script>
+  <script src="game.js?v=18"></script>
 </body>
 </html>

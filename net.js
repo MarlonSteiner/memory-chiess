@@ -1,5 +1,6 @@
 // Online rooms. Phones talk through a free public MQTT relay, so the game needs no server of its own.
 // The relay keeps the latest room state, which is what lets a phone rejoin after locking or reloading.
+// Anyone on the relay can wipe or replace that saved copy, so the host also sends it again (see republish).
 // Everything is encrypted with a long secret that the accounts server hands only to signed-in players who
 // know the room code, so the relay (and anyone listening to it) only sees scrambled bytes under a random name.
 const Net = (() => {
@@ -113,6 +114,13 @@ const Net = (() => {
     let inbox = Promise.resolve(); // decrypting is async; this keeps messages in arrival order
     // The latest state this phone sent, until the relay sends it back. A reconnect sends it again in case it was lost.
     let last = null;
+    // The newest state this phone sent or took, as sent, so it can go out again unchanged (still signed by its sender).
+    let current = null;
+    let currentSeq = 0;
+    let upAt = 0; // when the connection last came up
+    let againAt = 0; // when the state last went out again
+    let unread = 0; // messages still being checked; one of them may be newer than current
+    const RETAIN = { qos: 1, retain: true, properties: { messageExpiryInterval: ROOM_LIFETIME } };
 
     async function seal(obj) {
       const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -135,28 +143,37 @@ const Net = (() => {
       return await sig.verify(who, enc.encode(d), s) ? msg : null;
     }
 
+    // Sealing is async, so two quick sends can finish out of order: only a newer state replaces current.
+    function keep(bytes, seq) {
+      if (seq < currentSeq) return;
+      current = bytes;
+      currentSeq = seq;
+    }
+
     function connect() {
       const c = mqtt.connect(BROKER, { protocolVersion: 5, clean: true, keepalive: 20, reconnectPeriod: 1500, connectTimeout: 8000, resubscribe: false });
       client = c;
       c.on('connect', () => {
+        upAt = Date.now();
         c.subscribe([STATE, ASK], { qos: 1 });
         handlers.onStatus(true);
         // A move that may not have gone out goes again, unless the room's latest state (it arrives first) is as new.
-        if (last) setTimeout(() => { if (last && c === client && c.connected && !closed) c.publish(STATE, last.bytes, { qos: 1, retain: true, properties: { messageExpiryInterval: ROOM_LIFETIME } }); }, 1500);
+        if (last) setTimeout(() => { if (last && c === client && c.connected && !closed) c.publish(STATE, last.bytes, RETAIN); }, 1500);
       });
       c.on('close', () => { if (c === client && !closed) handlers.onStatus(false); });
       c.on('error', () => {});
       c.on('message', (topic, payload) => {
         const bytes = new Uint8Array(payload);
         if (bytes.length < 29 || bytes.length > MAX_BYTES) return;
+        unread++;
         inbox = inbox.then(async () => {
           let msg;
           try { msg = await unseal(bytes, topic); } catch { return; } // not from this room
           if (closed || !msg) return;
           if (topic === STATE && last && msg.seq >= last.seq) last = null; // it got through, or something newer did
-          if (topic === STATE) handlers.onState(msg);
+          if (topic === STATE) { if (handlers.onState(msg) !== false) keep(bytes, msg.seq); } // false: the game didn't take it
           else handlers.onAsk(msg);
-        }).catch(console.error); // a broken message mustn't stop the ones after it
+        }).catch(console.error).finally(() => { unread--; }); // a broken message mustn't stop the ones after it
       });
     }
 
@@ -183,7 +200,16 @@ const Net = (() => {
       async state(obj) {
         const bytes = await seal(obj);
         last = { bytes, seq: obj.seq };
-        client.publish(STATE, bytes, { qos: 1, retain: true, properties: { messageExpiryInterval: ROOM_LIFETIME } });
+        keep(bytes, obj.seq);
+        client.publish(STATE, bytes, RETAIN);
+      },
+      // Sends the room's newest state again, as the relay's saved copy. At most once a second, and only once
+      // the connection has been up long enough for the newest state to have arrived and nothing is still
+      // being checked, so an old one can't go out over a newer one.
+      republish() {
+        if (!current || closed || unread || !client.connected || Date.now() - upAt < 3000 || Date.now() - againAt < 1000) return;
+        againAt = Date.now();
+        client.publish(STATE, current, RETAIN);
       },
       async ask(obj) {
         client.publish(ASK, await seal(obj), { qos: 0 });

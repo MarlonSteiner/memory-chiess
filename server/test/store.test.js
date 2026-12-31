@@ -7,7 +7,7 @@ import postgres from 'postgres';
 import { pgStore } from '../lib/pg-store.js';
 
 const url = process.env.DATABASE_URL;
-const store = url && pgStore(url, 'memory_chiess_test');
+const store = url && pgStore(url, 'memory_chiess_test', { max: 1 }); // one session, so dropConnections() cuts the right one
 const run = randomBytes(4).toString('hex');
 const p = (name) => `users/t-${run}-${name}.json`;
 
@@ -60,6 +60,30 @@ test('the cleanup removes only old files in the folder it is given', { skip: !ur
   await assert.rejects(store.removeOlder('', new Date()), /Bad folder/);
   await assert.rejects(store.removeOlder("limits/' or 1=1", new Date()), /Bad folder/);
   await store.remove(user);
+});
+
+test('a remove with a version only removes the file nobody changed since', { skip: !url }, async () => {
+  await store.create(p('cond'), { n: 1 });
+  const first = await store.read(p('cond'));
+  await store.update(p('cond'), { n: 2 }, first.etag);
+  assert.equal(await store.remove(p('cond'), first.etag), false, 'changed since: stays');
+  assert.ok(await store.read(p('cond')));
+  assert.equal(await store.remove(p('cond'), 'abc'), false);
+  const second = await store.read(p('cond'));
+  assert.equal(await store.remove(p('cond'), second.etag), true);
+  assert.equal(await store.read(p('cond')), null);
+});
+
+test('the cleanup lists old files in a folder, oldest first, with their versions, and no more than asked', { skip: !url }, async () => {
+  const mine = [p('old1'), p('old2'), p('old3')];
+  for (const path of mine) await store.create(path, { n: 1 });
+  const listed = (await store.older('users/', new Date(Date.now() + 60e3), 100000)).filter((f) => mine.includes(f.path));
+  assert.deepEqual(listed.map((f) => f.path).sort(), [...mine].sort());
+  for (const f of listed) assert.equal(f.etag, (await store.read(f.path)).etag);
+  assert.equal((await store.older('users/', new Date(Date.now() + 60e3), 2)).length, 2);
+  assert.equal((await store.older('users/', new Date(Date.now() - 60e3), 100000)).filter((f) => mine.includes(f.path)).length, 0, 'just written: not old');
+  await assert.rejects(store.older('', new Date(), 1), /Bad folder/);
+  for (const path of mine) await store.remove(path);
 });
 
 test('a file made again after removal never reuses an old version', { skip: !url }, async () => {

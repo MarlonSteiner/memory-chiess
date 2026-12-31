@@ -1,10 +1,11 @@
 // npm test: the account rules against an in-memory store, with real signed tokens.
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, scryptSync } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, scryptSync } from 'node:crypto';
 import test, { afterEach } from 'node:test';
 import { SignJWT, exportJWK, generateKeyPair, createLocalJWKSet } from 'jose';
 import { accounts } from '../lib/accounts.js';
 import { identity } from '../lib/identity.js';
+import { canGetMail, mail as realMail } from '../lib/mail.js';
 
 const pair = await generateKeyPair('RS256');
 const stranger = await generateKeyPair('RS256');
@@ -23,6 +24,28 @@ const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const sha = (s) => createHash('sha256').update(s).digest('hex');
+const KEY = 'test-fingerprint-key-0123456789abcdef'; // the server's FINGERPRINT_KEY in these tests
+const tag = (s) => createHmac('sha256', KEY).update(s).digest('hex');
+// A pretend DNS, so no test asks the real one. Each kind of record is a list, an error code, or 'hang'.
+const DOMAINS = {
+  'nowhere.example': { mx: 'ENOTFOUND', a: 'ENOTFOUND', aaaa: 'ENOTFOUND' },
+  'nomail.example': { mx: 'ENODATA', a: 'ENODATA', aaaa: 'ENODATA' },
+  'half.example': { mx: 'ENODATA', a: 'ENOTFOUND', aaaa: 'ENODATA' },
+  'webonly.example': { mx: 'ENODATA', a: ['192.0.2.1'], aaaa: 'ENODATA' },
+  'broken.example': { mx: 'ESERVFAIL', a: 'ENODATA', aaaa: 'ENODATA' },
+  'mixed.example': { mx: 'ENOTFOUND', a: 'ETIMEOUT', aaaa: 'ENOTFOUND' },
+  'slow.example': { mx: 'hang', a: 'hang', aaaa: 'hang' },
+  'nullmx.example': { mx: [{ exchange: '', priority: 0 }], a: ['192.0.2.1'], aaaa: 'ENODATA' },
+};
+const dnsOf = (table) => {
+  const ask = (kind) => async (domain) => {
+    const r = (table[domain] ?? { mx: [{ exchange: `mx.${domain}`, priority: 10 }], a: 'ENODATA', aaaa: 'ENODATA' })[kind];
+    if (r === 'hang') return new Promise(() => {});
+    if (typeof r === 'string') throw Object.assign(new Error(r), { code: r });
+    return r;
+  };
+  return { resolveMx: ask('mx'), resolve4: ask('a'), resolve6: ask('aaaa') };
+};
 // A phone's room signing key, as the game sends it: the raw P-256 public key in base64url (87 characters).
 const newKey = () => {
   const { x, y } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'jwk' });
@@ -36,7 +59,8 @@ Date.now = () => realNow() + ahead;
 const later = (ms) => { ahead += ms; };
 afterEach(() => { ahead = 0; });
 
-function setup() {
+const CHEAP = { N: 2 ** 11, r: 8, p: 1 }; // a cheap scrypt cost, so the tests stay fast
+function setup({ key = KEY, cost = CHEAP } = {}) {
   const files = new Map(); let n = 0; const revoked = []; const codes = new Set(); const reads = [];
   let broken = () => false; // makes the store fail on chosen writes
   const store = {
@@ -55,8 +79,13 @@ function setup() {
     revoke: async (x) => { revoked.push(x); },
   };
   const inbox = [];
-  const mail = { ready: true, down: false, async send(to, code) { if (this.down) throw new Error('mail down'); inbox.unshift({ to, code }); } };
-  const handle = accounts(store, who, mail);
+  const dns = dnsOf(DOMAINS);
+  const mail = {
+    ready: true, down: false,
+    async send(to, code) { if (this.down) throw new Error('mail down'); inbox.unshift({ to, code }); },
+    reachable: (address) => canGetMail(address.split('@').pop(), dns, 200),
+  };
+  const handle = accounts(store, who, mail, { key, ...(cost && { cost }) });
   // Each signed-in phone sends its own signing key with every room request, unless a test gives another.
   const keys = new Map();
   const keyOf = (token) => { if (!keys.has(token)) keys.set(token, newKey()); return keys.get(token); };
@@ -287,10 +316,11 @@ test('wrong passwords lock only the place guessing; the owner still signs in fro
   assert.equal((await call('login', { username: 'mia', password: PW }, '', '6.6.6.6')).status, 429, 'even the right password, from there');
   assert.equal((await call('login', { username: 'mia', password: PW }, '', '::ffff:6.6.6.6')).status, 429, 'the same place written as IPv6');
   assert.equal((await call('login', { username: 'mia', password: PW }, '', '7.7.7.7')).status, 200, 'the owner, elsewhere');
-  // A home's IPv6 block is one place, whatever address in it is used.
-  for (let i = 0; i < 8; i++) assert.equal((await wrong(`2001:db8:1:2::${i + 1}`)).status, 401);
+  // A home's IPv6 block (a /48) is one place, whatever address or /64 in it is used.
+  for (let i = 0; i < 8; i++) assert.equal((await wrong(`2001:db8:1:${i + 1}::1`)).status, 401);
   assert.equal((await call('login', { username: 'mia', password: PW }, '', '2001:0db8:0001:0002:abcd::9')).status, 429);
-  assert.equal((await call('login', { username: 'mia', password: PW }, '', '2001:db8:1:3::1')).status, 200);
+  assert.equal((await call('login', { username: 'mia', password: PW }, '', '2001:db8:1:ffff::1')).status, 429, 'another /64 of the same /48');
+  assert.equal((await call('login', { username: 'mia', password: PW }, '', '2001:db8:2::1')).status, 200);
   // Ten minutes later the place may try again.
   later(11 * MIN);
   assert.equal((await call('login', { username: 'mia', password: PW }, '', '6.6.6.6')).status, 200);
@@ -337,6 +367,167 @@ test('fewer than 40 wrong passwords spread over more than an hour never lock the
   for (let i = 0; i < 8; i++) await call('login', { username: 'mia', password: 'wrong-pass' }, '', '10.0.1.1');
   assert.equal(user('mia').lockedUntil, 0);
   assert.equal((await call('login', { username: 'mia', password: PW }, '', '7.7.7.7')).status, 200);
+});
+
+test('each lock of the whole account within a day is longer, and the count of wrong passwords stays', async () => {
+  const { call, user } = setup();
+  await call('register', { username: 'mia', password: PW });
+  let n = 0; // every wrong password comes from a new place, so only the account-wide count can stop them
+  const wrong = () => call('login', { username: 'mia', password: 'wrong-pass' }, '', `10.1.${Math.floor(n / 200)}.${n++ % 200}`);
+  const owner = () => call('login', { username: 'mia', password: PW }, '', '7.7.7.7');
+  const lockLeft = () => user('mia').lockedUntil - Date.now();
+  await quiet(async () => {
+    for (let i = 0; i < 40; i++) assert.equal((await wrong()).status, 401);
+    assert.ok(lockLeft() > 9 * MIN && lockLeft() <= 10 * MIN, 'first lock: 10 minutes');
+    assert.equal(user('mia').fails, 40, 'the count is not wiped when the lock starts');
+    assert.equal((await wrong()).status, 429);
+    later(11 * MIN);
+    assert.equal((await wrong()).status, 401, 'one more wrong password after the lock...');
+    assert.ok(lockLeft() > 59 * MIN && lockLeft() <= HOUR, '...starts the second lock: an hour');
+    assert.equal((await owner()).status, 429);
+    later(61 * MIN);
+    // More than an hour since the last wrong password, so the count starts again; the locks of the day stay.
+    for (let i = 0; i < 39; i++) assert.equal((await wrong()).status, 401);
+    assert.equal(user('mia').lockedUntil < Date.now(), true);
+    assert.equal((await wrong()).status, 401);
+    assert.ok(lockLeft() > 23 * HOUR && lockLeft() <= DAY, 'third lock: a day');
+    assert.equal(n, 82, 'only 81 passwords were looked at (one try was refused) in over an hour, then a day of rest');
+    later(DAY + MIN);
+    assert.equal((await owner()).status, 200);
+    assert.equal(user('mia').fails, 0);
+    // A day without locks: the next lock is short again.
+    for (let i = 0; i < 40; i++) await wrong();
+    assert.ok(lockLeft() > 9 * MIN && lockLeft() <= 10 * MIN);
+  });
+});
+
+test('guesses that arrive together when a lock starts do not make it longer', async () => {
+  const { call, user } = setup();
+  await call('register', { username: 'mia', password: PW });
+  await quiet(() => Promise.all(Array.from({ length: 48 }, (_, i) => call('login', { username: 'mia', password: 'wrong-pass' }, '', `10.2.0.${i + 1}`))));
+  assert.equal(user('mia').locks.length, 1);
+  assert.ok(user('mia').lockedUntil - Date.now() <= 10 * MIN);
+});
+
+test('passwords: the cost is kept with each scramble, and old scrambles are redone at the next sign-in', async () => {
+  const { call, user, files } = setup();
+  await call('register', { username: 'Mia', password: PW });
+  const mia = user('mia');
+  assert.deepEqual(mia.kdf, { alg: 'scrypt', ...CHEAP });
+  assert.equal(mia.hash, scryptSync(PW, mia.salt, 32, CHEAP).toString('hex'));
+  // An account from before costs were kept: Node's default cost, no kdf.
+  const salt = 'oldsalt';
+  const old = scryptSync('secret', salt, 32).toString('hex');
+  files.set('users/old.json', { data: { name: 'Old', balance: 7000, salt, hash: old, sessions: [], fails: 0, lockedUntil: 0 }, etag: 'o' });
+  assert.equal((await call('login', { username: 'old', password: 'nope-nope' })).status, 401);
+  assert.equal(user('old').hash, old, 'a wrong password changes nothing');
+  assert.equal((await call('login', { username: 'old', password: 'secret' })).status, 200);
+  const now = user('old');
+  assert.deepEqual(now.kdf, { alg: 'scrypt', ...CHEAP });
+  assert.notEqual(now.salt, salt);
+  assert.equal(now.hash, scryptSync('secret', now.salt, 32, CHEAP).toString('hex'));
+  assert.equal((await call('login', { username: 'old', password: 'secret' })).status, 200, 'and it still signs in');
+  assert.equal(user('old').hash, now.hash, 'a scramble at today\'s cost is left alone');
+  // An old scramble at another cost that was saved with it.
+  const strong = { N: 2 ** 12, r: 8, p: 1 };
+  files.set('users/eve.json', { data: { name: 'Eve', balance: 1, salt, hash: scryptSync(PW2, salt, 32, strong).toString('hex'), kdf: { alg: 'scrypt', ...strong }, sessions: [] }, etag: 'e' });
+  assert.equal((await call('login', { username: 'eve', password: PW2 })).status, 200);
+  assert.deepEqual(user('eve').kdf, { alg: 'scrypt', ...CHEAP });
+});
+
+test('passwords: the real cost is scrypt N=2^17, and unknown names pay it too', async () => {
+  const { call, user } = setup({ cost: null });
+  await call('register', { username: 'Mia', password: PW });
+  assert.deepEqual(user('mia').kdf, { alg: 'scrypt', N: 2 ** 17, r: 8, p: 1 });
+  await call('enter', { provider: 'google', idToken: await jwt('google', 'g1'), username: 'lea' });
+  // Node's default cost takes about 50 ms; today's about 8 times as long.
+  for (const username of ['nobody', 'lea', 'mia']) {
+    const t0 = realNow();
+    assert.equal((await call('login', { username, password: 'whatever1' }, '', '3.3.3.3')).status, 401);
+    assert.ok(realNow() - t0 >= 150, `${username} paid today's cost`);
+  }
+});
+
+test('signing out everywhere else keeps only this phone', async () => {
+  const { call, user } = setup();
+  const first = (await call('register', { username: 'mia', password: PW })).json.token;
+  const second = (await call('login', { username: 'mia', password: PW })).json.token;
+  const third = (await call('login', { username: 'mia', password: PW })).json.token;
+  assert.deepEqual((await call('signOutOthers', {}, second)).json, { ok: true });
+  assert.equal((await call('me', {}, first)).status, 401);
+  assert.equal((await call('me', {}, third)).status, 401);
+  assert.equal((await call('me', {}, second)).status, 200, 'the phone asking stays signed in');
+  assert.equal(user('mia').sessions.length, 1);
+  assert.equal((await call('signOutOthers', {}, first)).status, 401);
+  assert.equal((await call('signOutOthers', {})).status, 401);
+});
+
+test('changing the password needs the old one, ends the other sign-ins and keeps this one', async () => {
+  const { call, user } = setup();
+  const mine = (await call('register', { username: 'mia', password: PW })).json.token;
+  const other = (await call('login', { username: 'mia', password: PW })).json.token;
+  const change = (password, newPassword, token = mine) => call('changePassword', { password, newPassword }, token);
+  assert.equal((await change(PW, 'password')).status, 400, 'the rules for new passwords hold');
+  assert.equal((await change(PW, 'mia-secret')).status, 400, 'not the name');
+  assert.equal((await change(PW, undefined)).status, 400);
+  const wrong = await change('wrong-pass', PW2);
+  assert.deepEqual([wrong.status, wrong.json.error], [403, 'Wrong password.'], 'a 403, never a 401');
+  assert.equal((await change('x'.repeat(100000), PW2)).status, 403, 'a password longer than any is wrong at once');
+  assert.equal(user('mia').passwordFails, 1, 'and costs no try');
+  assert.equal((await call('me', {}, mine)).status, 200, 'still signed in');
+  assert.deepEqual((await change(PW, PW2)).json, { ok: true });
+  assert.equal((await call('me', {}, mine)).status, 200, 'this phone stays signed in');
+  assert.equal((await call('me', {}, other)).status, 401, 'the other phone is signed out');
+  assert.deepEqual(user('mia').kdf, { alg: 'scrypt', ...CHEAP });
+  assert.equal(user('mia').hash, scryptSync(PW2, user('mia').salt, 32, CHEAP).toString('hex'));
+  assert.equal((await call('login', { username: 'mia', password: PW })).status, 401, 'the old password stops working');
+  assert.equal((await call('login', { username: 'mia', password: PW2 })).status, 200);
+  assert.equal((await change(PW, PW2, other)).status, 401);
+  assert.equal((await change(PW, PW2, '')).status, 401);
+  // Accounts without a password have none to change.
+  const lea = await call('enter', { provider: 'google', idToken: await jwt('google', 'g1'), username: 'lea' });
+  assert.equal((await change('whatever1', PW2, lea.json.token)).status, 400);
+});
+
+test('changing the password: wrong old passwords run out after 8 tries, and a stranger\'s login lock does not block it', async () => {
+  const { call } = setup();
+  const mine = (await call('register', { username: 'mia', password: PW })).json.token;
+  for (let i = 0; i < 8; i++) await call('login', { username: 'mia', password: 'wrong-pass' }, '', '6.6.6.6');
+  for (let i = 0; i < 8; i++) assert.equal((await call('changePassword', { password: 'wrong-pass', newPassword: PW2 }, mine)).status, 403);
+  assert.equal((await call('changePassword', { password: PW, newPassword: PW2 }, mine)).status, 429, 'even the right one, for a while');
+  assert.equal((await call('me', {}, mine)).status, 200, 'still signed in');
+  later(11 * MIN);
+  assert.deepEqual((await call('changePassword', { password: PW, newPassword: PW2 }, mine)).json, { ok: true });
+});
+
+test('names: offensive ones are refused for new accounts, ordinary ones that hold such letters are not', async () => {
+  const { call, files } = setup();
+  for (const username of ['fuck', 'FUCK', 'xXfuckXx', 'N1gg3r', 'n1gga', 'Wh0re99', 'pu55y_69', 'Cunt69', 'big-c0ck', 'Cunt', 'c-u-n-t', 'Sex', '5lut', 'R4pist', 'hitler88', 'Faggot']) {
+    const got = await call('register', { username, password: PW });
+    assert.deepEqual([got.status, got.json.error], [400, 'Please choose another name.'], username);
+  }
+  for (const username of ['Scunthorpe', 'Cassie', 'Class', 'Peacock', 'Hancock', 'Cocktail', 'Grape', 'Therapist', 'Analyst',
+    'Ashita', 'Dickens', 'Titan', 'Raccoon', 'Spice', 'Sussex', 'Sextant', 'Nazir', 'Shiitake', 'Basement', 'Penistone',
+    'Fukuoka', 'Torpedo', 'Homer', 'Leo1', 'R2D2', 'mia_77',
+    // People's names that are also rude words somewhere, and names whose number at the end looks like a letter.
+    'Dick', 'Kike', 'Semen', 'Hooker', 'Ana1', 'Ana_1', 'Ana-15']) {
+    assert.equal((await call('register', { username, password: PW })).status, 200, username);
+  }
+  // The same for a new account made with Google or email.
+  assert.equal((await call('enter', { provider: 'google', idToken: await jwt('google', 'g5'), username: 'fuck' })).json.error, 'Please choose another name.');
+  assert.equal((await call('enter', { provider: 'email', email: 'mia@example.com', pin: '123456', username: 'fuck' })).json.error, 'Please choose another name.');
+  // An account that already has such a name still signs in.
+  const salt = 'oldsalt';
+  files.set('users/sex.json', { data: { name: 'Sex', balance: 1, salt, hash: scryptSync(PW, salt, 32).toString('hex'), sessions: [] }, etag: 's' });
+  const back = await call('login', { username: 'Sex', password: PW });
+  assert.equal(back.status, 200);
+  assert.equal((await call('me', {}, back.json.token)).status, 200);
+  // Also one whose Google link never got saved: the sign-in finishes it instead of refusing the name.
+  const path = `links/google/${tag('g9')}.json`;
+  files.set('users/slut.json', { data: { name: 'Slut', balance: 1, sessions: [], links: { google: { path } } }, etag: 'u' });
+  const google = await call('enter', { provider: 'google', idToken: await jwt('google', 'g9'), username: 'Slut' });
+  assert.equal(google.status, 200);
+  assert.deepEqual(files.get(path).data, { id: 'slut' });
 });
 
 test('unknown names and accounts without a password take the same path and answer 401', async () => {
@@ -473,6 +664,18 @@ test('rooms: only members start a game, with 2 to 4 different members including 
   assert.equal((await start('ann', { players: ['ann', 'bob', 'cat', 'dan'], bet: 5000 })).status, 409);
   later(25 * HOUR);
   assert.equal((await start('ann', { game: 'game0002' })).status, 404, 'the room is closed after a day');
+});
+
+test('rooms: one account starts at most 60 games an hour', async () => {
+  const { call, seats, code, start } = await table(['ann', 'bob'], { stake: false });
+  for (let i = 1; i < 60; i++) assert.equal((await start({ game: `game${i}abcd` })).status, 200, String(i));
+  const over = await start({ game: 'game60abcd' });
+  assert.deepEqual([over.status, over.json.error], [429, 'Too many games. Try again later.']);
+  assert.ok(!(await call('stake', { game: 'game60abcd', bet: 50000 }, seats.ann.token)).json.balance, 'no game was made');
+  const bob = await call('room', { op: 'start', code, game: 'game61abcd', bet: 50000, players: ['ann', 'bob'] }, seats.bob.token);
+  assert.equal(bob.status, 200, 'another player at the table still can');
+  later(61 * MIN);
+  assert.equal((await start({ game: 'game62abcd' })).status, 200);
 });
 
 test('stakes: only the players of the plan, only its bet, only with coins not bet elsewhere', async () => {
@@ -868,8 +1071,11 @@ test('an old game is never paid a second time', async () => {
   assert.deepEqual([user('ann').balance, user('bob').balance], [150000, 50000]);
 });
 
-const codeFile = (files, email) => (email ? files.get(`codes/${sha(email)}.json`) : [...files].find(([p]) => p.startsWith('codes/'))[1]).data;
+// The code file of an inbox, or the first one there is.
+const codeFile = (files, email) => (email ? files.get(`codes/${tag(email)}.json`) : [...files].find(([p]) => p.startsWith('codes/'))[1]).data;
 const aged = (files, ms, email) => { const f = codeFile(files, email); f.at -= ms; f.sent = f.sent.map((t) => t - ms); };
+const times = (files, path) => files.get(path)?.data.times.length ?? 0;
+const wrongPin = (pin, i = 0) => String((+pin + 1 + i) % 1e6).padStart(6, '0');
 
 test('email: a code makes the account, signs in again later, and works only once', async () => {
   const { call, inbox, files } = setup();
@@ -877,8 +1083,7 @@ test('email: a code makes the account, signs in again later, and works only once
   assert.equal(inbox[0].to, 'mia@example.com');
   assert.match(inbox[0].code, /^\d{6}$/);
   const pin = inbox[0].code;
-  const wrongPin = pin === '000000' ? '111111' : '000000';
-  assert.equal((await call('enter', { provider: 'email', email: 'mia@example.com', pin: wrongPin })).status, 403);
+  assert.equal((await call('enter', { provider: 'email', email: 'mia@example.com', pin: wrongPin(pin) })).status, 403);
   assert.deepEqual((await call('enter', { provider: 'email', email: 'MIA@example.com', pin })).json, { needsName: true });
   const made = await call('enter', { provider: 'email', email: 'mia@example.com', pin, username: 'Mia' });
   assert.equal(made.json.name, 'Mia');
@@ -894,82 +1099,218 @@ test('email: a code makes the account, signs in again later, and works only once
   assert.ok(!JSON.stringify([...files]).includes('example.com'), 'the address itself is never stored');
 });
 
-test('email: guesses run out, old codes stop working, and the limits hold', async () => {
+test('email: old codes stop working, and the limits per inbox hold', async () => {
   const { call, inbox, files, mail } = setup();
   await call('emailCode', { email: 'lea@example.com' });
-  const pin = inbox[0].code;
-  for (let i = 0; i < 8; i++) {
-    const guess = String((+pin + 1 + i) % 1e6).padStart(6, '0');
-    assert.equal((await call('enter', { provider: 'email', email: 'lea@example.com', pin: guess })).status, 403);
-  }
-  assert.equal((await call('enter', { provider: 'email', email: 'lea@example.com', pin })).status, 403, 'too many guesses');
-  aged(files, 31000);
-  await call('emailCode', { email: 'lea@example.com' });
-  aged(files, 11 * 60 * 1000);
+  aged(files, 11 * MIN);
   assert.equal((await call('enter', { provider: 'email', email: 'lea@example.com', pin: inbox[0].code })).status, 403, 'too old');
   const f = codeFile(files);
-  f.sent = [1, 2, 3, 4, 5].map((k) => Date.now() - k * 60 * 1000);
+  f.sent = [1, 2, 3, 4, 5].map((k) => Date.now() - k * MIN);
   assert.equal((await call('emailCode', { email: 'lea@example.com' })).status, 429, 'five an hour');
-  for (const email of ['', 'lea', 'lea@x', 'a b@example.com', `${'a'.repeat(250)}@example.com`, 7]) {
-    assert.equal((await call('emailCode', { email })).status, 400);
+  for (const email of ['', 'lea', 'lea@x', 'a b@example.com', `${'a'.repeat(250)}@example.com`, 7, '+tag@example.com', '.@gmail.com']) {
+    assert.equal((await call('emailCode', { email })).status, 400, String(email));
   }
   assert.equal((await call('enter', { provider: 'email', email: 'lea@example.com', pin: '12345' })).status, 403);
-  mail.down = true;
-  assert.equal((await quiet(() => call('emailCode', { email: 'ann@example.com' }))).status, 502);
   mail.ready = false;
   assert.equal((await call('emailCode', { email: 'bob@example.com' })).status, 503);
 });
 
-test('email: other spellings of one inbox share its limits', async () => {
+test('email: other spellings of one inbox are one account with one set of limits, and the mail goes where it was typed', async () => {
   const { call, inbox } = setup();
   const gmail = ['mia.name@gmail.com', 'mianame+a@gmail.com', 'M.ianame@googlemail.com', 'MiaName+b@gmail.com', 'mia.name+c@googlemail.com'];
-  for (const email of gmail) assert.equal((await call('emailCode', { email })).status, 200, email);
+  for (const email of gmail) {
+    assert.equal((await call('emailCode', { email })).status, 200, email);
+    assert.equal(inbox[0].to, email.toLowerCase(), 'sent to the address as typed');
+    assert.equal((await call('emailCode', { email: 'mianame@gmail.com' })).status, 429, 'one wait between codes for the whole inbox');
+    later(31 * 1000);
+  }
   assert.equal((await call('emailCode', { email: 'm.i.a.n.a.m.e@gmail.com' })).status, 429, 'five an hour per inbox');
-  assert.equal((await call('emailCode', { email: 'mianame@gmail.com' })).status, 429);
   assert.equal((await call('emailCode', { email: 'other.name@gmail.com' })).status, 200, 'another inbox is fine');
+  // A code asked for under one spelling works under another, and every spelling finds the same account.
+  const made = await call('enter', { provider: 'email', email: 'mianame@gmail.com', pin: inbox[1].code, username: 'Mia' });
+  assert.equal(made.json.name, 'Mia');
   // +tags count as one inbox everywhere; dots only at Gmail.
-  for (let i = 0; i < 5; i++) assert.equal((await call('emailCode', { email: `ann+${i}@example.com` })).status, 200);
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await call('emailCode', { email: `ann+${i}@example.com` })).status, 200);
+    later(31 * 1000);
+  }
   assert.equal((await call('emailCode', { email: 'ann@example.com' })).status, 429);
   assert.equal((await call('emailCode', { email: 'a.nn@example.com' })).status, 200);
   // Ten a day per inbox, however spread over the hours.
   later(61 * MIN);
-  for (let i = 0; i < 5; i++) assert.equal((await call('emailCode', { email: `mianame+d${i}@gmail.com` })).status, 200);
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await call('emailCode', { email: `mianame+d${i}@gmail.com` })).status, 200);
+    later(31 * 1000);
+  }
+  const back = await call('enter', { provider: 'email', email: 'Mia.Name+x@googlemail.com', pin: inbox[0].code });
+  assert.equal(back.json.name, 'Mia', 'the same account under yet another spelling');
   later(61 * MIN);
   const sent = inbox.length;
   assert.equal((await call('emailCode', { email: 'mianame+e@gmail.com' })).status, 429, 'ten a day per inbox');
   assert.equal(inbox.length, sent, 'and no mail went out');
 });
 
-test('email: the whole game sends at most 300 codes an hour', async () => {
+test('email: the whole game sends at most 30 codes an hour and 80 a day, unless the project raises it', async () => {
   const { call, files, inbox } = setup();
-  files.set('limits/mail-all.json', { data: { times: Array(300).fill(Date.now()) }, etag: 'all' });
-  const busy = await call('emailCode', { email: 'fresh@example.com' });
-  assert.equal(busy.status, 503);
+  files.set('limits/mail-all.json', { data: { times: Array(30).fill(Date.now()) }, etag: 'all' });
+  assert.equal((await call('emailCode', { email: 'fresh@example.com' })).status, 503);
   assert.equal(inbox.length, 0);
+  assert.equal(times(files, 'limits/mail-day.json'), 0, 'a refused request takes nothing from the day');
+  try {
+    process.env.MAILS_PER_HOUR = '40';
+    assert.equal((await call('emailCode', { email: 'fresh@example.com' })).status, 200, 'a paid plan can raise it');
+    for (const bad of ['abc', '0', '-5', '2.5', '']) {
+      process.env.MAILS_PER_HOUR = bad;
+      assert.equal((await call('emailCode', { email: 'fresh3@example.com' })).status, 503, `"${bad}" keeps the default`);
+    }
+  } finally {
+    delete process.env.MAILS_PER_HOUR;
+  }
   later(61 * MIN);
   assert.equal((await call('emailCode', { email: 'fresh2@example.com' })).status, 200);
-  assert.equal(files.get('limits/mail-all.json').data.times.length, 1, 'old times are dropped');
+  assert.equal(times(files, 'limits/mail-all.json'), 1, 'old times are dropped');
+  // The day has its own cap.
+  files.set('limits/mail-day.json', { data: { times: Array(80).fill(Date.now()) }, etag: 'day' });
+  assert.equal((await call('emailCode', { email: 'fresh4@example.com' })).status, 503);
+  assert.equal(times(files, 'limits/mail-all.json'), 1, 'and the hour gets its share back');
+  try {
+    process.env.MAILS_PER_DAY = '200';
+    assert.equal((await call('emailCode', { email: 'fresh4@example.com' })).status, 200);
+  } finally {
+    delete process.env.MAILS_PER_DAY;
+  }
 });
 
-test('email: IPv6 counts per /48, and one place being refused never uses up the whole game\'s 300', async () => {
+test('email: IPv6 counts per /48, and one place being refused never uses up the whole game\'s cap', async () => {
   const { call, files, inbox } = setup();
-  const ipFile = (ip) => `limits/ip-${sha(ip)}.json`;
+  const ipFile = (ip) => `limits/ip-${tag(ip)}.json`;
   // A full game-wide cap refuses first, and costs the place nothing.
-  files.set('limits/mail-all.json', { data: { times: Array(300).fill(Date.now()) }, etag: 'all' });
+  files.set('limits/mail-all.json', { data: { times: Array(30).fill(Date.now()) }, etag: 'all' });
   assert.equal((await call('emailCode', { email: 'a@example.com' }, '', '2001:db8:1:1::1')).status, 503);
   assert.ok(!files.has(ipFile('2001:db8:1')));
   files.delete('limits/mail-all.json');
   // Every /64 inside one /48 is the same place: ten an hour between them.
   for (let i = 0; i < 10; i++) assert.equal((await call('emailCode', { email: `p${i}@example.com` }, '', `2001:db8:1:${i.toString(16)}::1`)).status, 200);
+  assert.equal(times(files, ipFile('2001:db8:1')), 10, 'filed under a keyed scramble of the /48');
   assert.equal((await call('emailCode', { email: 'p10@example.com' }, '', '2001:db8:1:ff::1')).status, 429);
   assert.equal((await call('emailCode', { email: 'p10@example.com' }, '', '2001:0db8:0001:0abc:0:0:0:9')).status, 429, 'written out in full');
   assert.equal((await call('emailCode', { email: 'p10@example.com' }, '', '2001:db8:2::1')).status, 200, 'another /48');
-  // Hammering from that /48 is refused there and leaves the game-wide count alone.
+  // Hammering from that /48 is refused there and leaves the game-wide counts alone.
   for (let i = 0; i < 300; i++) await call('emailCode', { email: `x${i}@example.org` }, '', `2001:db8:1:${(i % 65536).toString(16)}::1`);
-  assert.equal(files.get('limits/mail-all.json').data.times.length, 11);
+  assert.equal(times(files, 'limits/mail-all.json'), 11);
+  assert.equal(times(files, 'limits/mail-day.json'), 11);
   const sent = inbox.length;
   assert.equal((await call('emailCode', { email: 'anna@gmail.com' }, '', '3.3.3.3')).status, 200, 'everyone else still gets codes');
   assert.equal(inbox.length, sent + 1);
+});
+
+test('email: one place gets 10 codes an hour and 20 a day', async () => {
+  const { call, files } = setup();
+  for (let i = 0; i < 9; i++) assert.equal((await call('emailCode', { email: `p${i}@example.com` }, '', '1.2.3.4')).status, 200);
+  assert.equal((await call('emailCode', { email: 'p9@example.com' }, '', '1.2.3.4')).status, 200);
+  assert.equal((await call('emailCode', { email: 'p10@example.com' }, '', '1.2.3.4')).status, 429, 'ten an hour from one place');
+  assert.equal((await call('emailCode', { email: 'p10@example.com' }, '', '5.6.7.8')).status, 200);
+  later(61 * MIN);
+  for (let i = 11; i < 21; i++) assert.equal((await call('emailCode', { email: `p${i}@example.com` }, '', '1.2.3.4')).status, 200);
+  later(61 * MIN);
+  assert.equal((await call('emailCode', { email: 'p21@example.com' }, '', '1.2.3.4')).status, 429, 'twenty a day from one place');
+  assert.equal((await call('emailCode', { email: 'p21@example.com' }, '', '5.6.7.8')).status, 200);
+  assert.ok(!JSON.stringify([...files]).includes('1.2.3.4'), 'the internet address is not stored');
+});
+
+test('email: a send that fails costs the player nothing, and the code before it still works', async () => {
+  const { call, files, inbox, mail } = setup();
+  const ip = '1.2.3.4';
+  const counts = () => ['limits/mail-all.json', 'limits/mail-day.json', `limits/ip-${tag(ip)}.json`, `limits/ip-d-${tag(ip)}.json`].map((p) => times(files, p));
+  // A first code that fails leaves nothing behind, so asking again works right away.
+  mail.down = true;
+  assert.equal((await quiet(() => call('emailCode', { email: 'neu@example.com' }, '', ip))).status, 502);
+  assert.deepEqual(counts(), [0, 0, 0, 0]);
+  assert.deepEqual(codeFile(files, 'neu@example.com'), { sent: [] });
+  mail.down = false;
+  assert.equal((await call('emailCode', { email: 'neu@example.com' }, '', ip)).status, 200);
+  assert.deepEqual(counts(), [1, 1, 1, 1]);
+  // A later code that fails gives the earlier one back.
+  const first = inbox[0].code;
+  aged(files, 31000, 'neu@example.com');
+  const before = codeFile(files, 'neu@example.com');
+  mail.down = true;
+  assert.equal((await quiet(() => call('emailCode', { email: 'neu@example.com' }, '', ip))).status, 502);
+  assert.deepEqual(counts(), [1, 1, 1, 1]);
+  assert.deepEqual(codeFile(files, 'neu@example.com'), before);
+  assert.deepEqual((await call('enter', { provider: 'email', email: 'neu@example.com', pin: first }, '', ip)).json, { needsName: true });
+  // Five failures in a row don't use up the five an hour either.
+  for (let i = 0; i < 5; i++) assert.equal((await quiet(() => call('emailCode', { email: 'neu@example.com' }, '', ip))).status, 502);
+  mail.down = false;
+  assert.equal((await call('emailCode', { email: 'neu@example.com' }, '', ip)).status, 200);
+});
+
+test('email: a domain that can\'t get mail is refused; a DNS hiccup never blocks a code', async () => {
+  const { call, files, inbox } = setup();
+  const ip = '4.4.4.4';
+  for (const email of ['a@nowhere.example', 'b@nomail.example', 'c@half.example']) {
+    const no = await call('emailCode', { email }, '', ip);
+    assert.equal(no.status, 400, email);
+    assert.equal(no.json.error, "That email address can't get mail.");
+  }
+  assert.equal(inbox.length, 0);
+  assert.ok(![...files.keys()].some((p) => p.startsWith('codes/')), 'no code was made');
+  assert.equal(times(files, 'limits/mail-all.json'), 0, 'the game gets its share back');
+  assert.equal(times(files, 'limits/mail-day.json'), 0);
+  assert.equal(times(files, `limits/ip-${tag(ip)}.json`), 3, 'the place keeps its count');
+  for (const email of ['d@webonly.example', 'e@broken.example', 'f@mixed.example', 'g@slow.example', 'h@example.com']) {
+    assert.equal((await call('emailCode', { email }, '', '5.5.5.5')).status, 200, email);
+  }
+  assert.equal(inbox.length, 5);
+});
+
+test('mail: only a clear no from DNS means a domain can\'t get mail', async () => {
+  const dns = dnsOf(DOMAINS);
+  assert.equal(await canGetMail('nowhere.example', dns, 50), false, 'no such domain');
+  assert.equal(await canGetMail('nomail.example', dns, 50), false, 'no MX, A or AAAA');
+  assert.equal(await canGetMail('half.example', dns, 50), false);
+  assert.equal(await canGetMail('nullmx.example', dns, 50), false, 'a null MX says no mail, whatever else it has');
+  assert.equal(await canGetMail('example.com', dns, 50), true, 'has MX');
+  assert.equal(await canGetMail('webonly.example', dns, 50), true, 'an A record is enough');
+  assert.equal(await canGetMail('broken.example', dns, 50), true, 'a server failure lets it through');
+  assert.equal(await canGetMail('mixed.example', dns, 50), true, 'a timeout among the answers lets it through');
+  const at = Date.now();
+  assert.equal(await canGetMail('slow.example', dns, 50), true, 'a slow DNS lets it through');
+  assert.ok(Date.now() - at < 1000);
+  assert.equal(await canGetMail('x.example', { resolveMx: () => { throw new Error('odd'); } }, 50), true);
+  assert.equal(typeof realMail.reachable, 'function', 'the real mail checks addresses too');
+});
+
+test('email: wrong codes lock out the stranger, not the owner', async () => {
+  const { call, inbox, files } = setup();
+  const enter = (email, pin, ip) => call('enter', { provider: 'email', email, pin }, '', ip);
+  await call('emailCode', { email: 'lea@example.com' }, '', '1.1.1.1');
+  const pin = inbox[0].code;
+  // A stranger guessing from one place: ten a day for this address, then only they are refused.
+  for (let i = 0; i < 10; i++) assert.equal((await enter('lea@example.com', wrongPin(pin, i), '6.6.6.6')).status, 403);
+  assert.equal((await enter('lea@example.com', pin, '6.6.6.6')).status, 429, 'the stranger is out, even with the right code');
+  assert.equal((await enter('Lea+x@example.com', wrongPin(pin), '6.6.6.6')).status, 429, 'another spelling is the same address');
+  assert.deepEqual((await enter('lea@example.com', pin, '1.1.1.1')).json, { needsName: true }, 'the owner still gets in');
+  assert.equal(times(files, `limits/guess-${tag('lea@example.com|1.1.1.1')}.json`), 0, 'a right code takes its try back');
+  assert.equal(times(files, `limits/guess-all-${tag('lea@example.com')}.json`), 10);
+  later(DAY + MIN);
+  assert.equal((await enter('lea@example.com', wrongPin(pin), '6.6.6.6')).status, 403, 'a day later the stranger may try again');
+
+  // One place across many addresses: thirty wrong codes an hour, and IPv6 by /48.
+  for (let i = 0; i < 30; i++) assert.equal((await enter(`a${i}@example.com`, '123456', `2001:db8:9:${i.toString(16)}::1`)).status, 403);
+  assert.equal((await enter('a30@example.com', '123456', '2001:db8:9:ff::1')).status, 429);
+  assert.equal((await enter('a30@example.com', '123456', '2001:db8:a::1')).status, 403, 'another /48');
+  later(61 * MIN);
+  assert.equal((await enter('a30@example.com', '123456', '2001:db8:9:ff::1')).status, 403, 'an hour later');
+
+  // Guesses spread over many places: fifty a day for one address, then nobody gets in that day.
+  await call('emailCode', { email: 'zoe@example.com' }, '', '1.1.1.1');
+  const zoe = inbox[0].code;
+  for (let p = 0; p < 5; p++) {
+    for (let i = 0; i < 10; i++) assert.equal((await enter('zoe@example.com', wrongPin(zoe, i), `7.7.7.${p}`)).status, 403);
+  }
+  assert.equal((await enter('zoe@example.com', zoe, '1.1.1.1')).status, 429, 'the backstop for the address');
+  assert.ok(!JSON.stringify([...files]).includes('7.7.7.'), 'the internet address is not stored');
 });
 
 test('email: connects to a signed-in account, and deleting frees it again', async () => {
@@ -979,6 +1320,7 @@ test('email: connects to a signed-in account, and deleting frees it again', asyn
   const linked = await call('enter', { provider: 'email', email: 'ann@example.com', pin: inbox[0].code }, ann.json.token);
   assert.deepEqual(linked.json.links, ['email']);
   assert.equal(linked.json.balance, 100000);
+  assert.ok(files.has(`links/email/${tag('ann@example.com')}.json`));
   aged(files, 31000);
   await call('emailCode', { email: 'ann@example.com' });
   assert.equal((await call('enter', { provider: 'email', email: 'ann@example.com', pin: inbox[0].code })).json.name, 'Ann');
@@ -988,28 +1330,145 @@ test('email: connects to a signed-in account, and deleting frees it again', asyn
   assert.deepEqual((await call('enter', { provider: 'email', email: 'ann@example.com', pin: inbox[0].code })).json, { needsName: true });
 });
 
-test('email: only bare addresses, a daily limit on tries across codes, and a limit per internet address', async () => {
+test('email: only bare addresses, and a bad name is caught before it costs a try', async () => {
   const { call, inbox, files } = setup();
   for (const email of ['q<x@example.com>', '"a"<x@example.com>', 'x@example.com.', 'a,b@example.com', 'x@exa mple.com']) {
     assert.equal((await call('emailCode', { email })).status, 400, email);
   }
   assert.equal((await call('emailCode', { email: 'Ok.Name+tag@Mail.Example.co' })).status, 200);
-  for (let round = 0; round < 3; round++) {
-    if (round) aged(files, 31000, 'lea@example.com');
-    assert.equal((await call('emailCode', { email: 'lea@example.com' })).status, 200);
-    for (let i = 0; i < 8; i++) await call('enter', { provider: 'email', email: 'lea@example.com', pin: String((+inbox[0].code + 1 + i) % 1e6).padStart(6, '0') });
-  }
-  aged(files, 31000, 'lea@example.com');
-  assert.equal((await call('emailCode', { email: 'lea@example.com' })).status, 200);
-  const right = await call('enter', { provider: 'email', email: 'lea@example.com', pin: inbox[0].code });
-  assert.equal(right.status, 429, 'twenty tries a day, whatever the code');
   await call('emailCode', { email: 'bo@example.com' }, '', '1.2.3.4');
-  assert.equal((await call('enter', { provider: 'email', email: 'bo@example.com', pin: inbox[0].code, username: 'x' })).status, 400, 'a bad name is caught first');
-  assert.equal(codeFile(files, 'bo@example.com').tries, 0, 'and costs no try');
-  for (let i = 0; i < 9; i++) assert.equal((await call('emailCode', { email: `p${i}@example.com` }, '', '1.2.3.4')).status, 200);
-  assert.equal((await call('emailCode', { email: 'p9@example.com' }, '', '1.2.3.4')).status, 429, 'ten an hour from one place');
-  assert.equal((await call('emailCode', { email: 'p9@example.com' }, '', '5.6.7.8')).status, 200);
-  assert.ok(!JSON.stringify([...files]).includes('1.2.3.4'), 'the internet address is not stored');
+  assert.equal((await call('enter', { provider: 'email', email: 'bo@example.com', pin: inbox[0].code, username: 'x' }, '', '1.2.3.4')).status, 400, 'a bad name is caught first');
+  assert.ok(![...files.keys()].some((p) => p.startsWith('limits/guess')), 'and costs no try');
+});
+
+test('fingerprints: links, codes and place counts are keyed, and no sign-in runs without the key', async () => {
+  for (const key of ['', 'too-short']) {
+    const { call, files } = setup({ key });
+    const google = await quiet(() => call('enter', { provider: 'google', idToken: 'x', username: 'Gus' }));
+    assert.equal(google.status, 503);
+    assert.equal(google.json.error, "Sign-in isn't ready yet.");
+    assert.equal((await quiet(() => call('enter', { provider: 'apple', idToken: 'x' }))).status, 503);
+    assert.equal((await quiet(() => call('enter', { provider: 'email', email: 'mia@example.com', pin: '123456' }))).status, 503);
+    assert.equal((await quiet(() => call('emailCode', { email: 'mia@example.com' }))).json.error, "Email sign-in isn't ready yet.");
+    assert.equal((await quiet(() => call('register', { username: 'Pat', password: PW }, '', '9.9.9.9'))).status, 200, 'passwords still work');
+    assert.ok(![...files.keys()].some((p) => p.startsWith('links/') || p.startsWith('codes/') || p.startsWith('limits/guess')), 'nothing unkeyed is written');
+  }
+  const { call, files, inbox } = setup();
+  const gus = await call('enter', { provider: 'google', idToken: await jwt('google', 'g7'), username: 'Gus' });
+  assert.equal(gus.status, 200);
+  assert.ok(files.has(`links/google/${tag('g7')}.json`));
+  assert.ok(!files.has(`links/google/${sha('g7')}.json`));
+  await call('enter', { provider: 'apple', idToken: await jwt('apple', 'a7', { aud: 'app' }), username: 'Amy' });
+  assert.ok(files.has(`links/apple/${tag('a7')}.json`));
+  await call('emailCode', { email: 'mia@example.com' });
+  assert.ok(files.has(`codes/${tag('mia@example.com')}.json`));
+  assert.equal(codeFile(files, 'mia@example.com').hash, tag(`mia@example.com:${inbox[0].code}`));
+  await call('register', { username: 'Pat', password: PW }, '', '9.9.9.9');
+  assert.ok(files.has(`limits/reg-${tag('9.9.9.9')}.json`));
+  await call('login', { username: 'pat', password: 'wrong123' }, '', '9.9.9.9');
+  assert.ok(files.has(`limits/fails-${tag('9.9.9.9')}.json`));
+  assert.ok(files.has(`limits/fail-${tag('pat|9.9.9.9')}.json`));
+  assert.ok(![...files.keys()].some((p) => p.includes(sha('9.9.9.9'))), 'no plain scramble of the place');
+  // The same sign-in under another key is filed somewhere else, so a copy of the database alone tells nothing.
+  const other = setup({ key: 'another-fingerprint-key-0123456789' });
+  await other.call('enter', { provider: 'google', idToken: await jwt('google', 'g7'), username: 'Gus' });
+  assert.ok(!other.files.has(`links/google/${tag('g7')}.json`));
+});
+
+test('fingerprints: a missing or short key is said once in the logs, never the key itself', async () => {
+  for (const [key, says] of [['', /FINGERPRINT_KEY is not set/], ['too-short-key', /FINGERPRINT_KEY is shorter than 32 characters/]]) {
+    const { call } = setup({ key });
+    const logged = [];
+    const { error } = console;
+    console.error = (...a) => logged.push(a.join(' '));
+    try {
+      await call('enter', { provider: 'google', idToken: 'x' });
+      await call('emailCode', { email: 'mia@example.com' });
+      await call('login', { username: 'nobody', password: 'whatever1' }, '', '9.9.9.9');
+    } finally { console.error = error; }
+    assert.equal(logged.length, 1, logged.join('\n'));
+    assert.match(logged[0], says);
+    if (key) assert.ok(!logged[0].includes(key));
+  }
+});
+
+test('links from before the key: the first sign-in moves them to the keyed name, so nobody loses their account', async () => {
+  const { call, files, inbox, revoked } = setup();
+  // An Apple account and an email account as the server saved them before, under a plain scramble.
+  const oldApple = `links/apple/${sha('a8')}.json`;
+  files.set('users/amy.json', { data: { name: 'Amy', balance: 4000, sessions: [], links: { apple: { path: oldApple, apple: { refresh: 'r-old', client: 'app' } } } }, etag: 'a' });
+  files.set(oldApple, { data: { id: 'amy' }, etag: 'b' });
+  const oldEmail = `links/email/${sha('e.ve@gmail.com')}.json`; // the address as it was typed
+  files.set('users/eve.json', { data: { name: 'Eve', balance: 5000, sessions: [], links: { email: { path: oldEmail } } }, etag: 'c' });
+  files.set(oldEmail, { data: { id: 'eve' }, etag: 'd' });
+
+  const amy = await call('enter', { provider: 'apple', idToken: await jwt('apple', 'a8', { aud: 'app' }) });
+  assert.equal(amy.status, 200);
+  assert.deepEqual([amy.json.name, amy.json.balance], ['Amy', 4000]);
+  const newApple = `links/apple/${tag('a8')}.json`;
+  assert.deepEqual(files.get(newApple).data, { id: 'amy' });
+  assert.equal(files.has(oldApple), false, 'the plain scramble is gone');
+  assert.deepEqual(files.get('users/amy.json').data.links.apple, { path: newApple, apple: { refresh: 'r-old', client: 'app' } });
+
+  await call('emailCode', { email: 'e.ve@gmail.com' });
+  const eve = await call('enter', { provider: 'email', email: 'e.ve@gmail.com', pin: inbox[0].code });
+  assert.deepEqual([eve.status, eve.json.name], [200, 'Eve']);
+  assert.equal(files.has(oldEmail), false);
+  assert.equal(files.get('users/eve.json').data.links.email.path, `links/email/${tag('eve@gmail.com')}.json`);
+
+  // Deleting finds the moved link, and Apple is still told.
+  assert.deepEqual((await call('delete', { name: 'amy' }, amy.json.token)).json, { deleted: true });
+  assert.equal(files.has(newApple), false);
+  assert.deepEqual(revoked, [{ refresh: 'r-old', client: 'app' }]);
+});
+
+test('links from before the key: a move cut off halfway is finished next time, and a left-over one is not taken', async () => {
+  const { call, files, fail } = setup();
+  const oldLink = `links/google/${sha('g8')}.json`;
+  files.set('users/gus.json', { data: { name: 'Gus', balance: 1, sessions: [], links: { google: { path: oldLink } } }, etag: 'a' });
+  files.set(oldLink, { data: { id: 'gus' }, etag: 'b' });
+  const token = await jwt('google', 'g8');
+  fail((what, p) => what === 'update' && p === 'users/gus.json');
+  assert.equal((await quiet(() => call('enter', { provider: 'google', idToken: token }))).status, 500);
+  assert.ok(files.has(`links/google/${tag('g8')}.json`), 'the new link was made');
+  assert.ok(files.has(oldLink), 'the old one stays until the account names the new one');
+  fail();
+  const gus = await call('enter', { provider: 'google', idToken: await jwt('google', 'g8') });
+  assert.deepEqual([gus.status, gus.json.name], [200, 'Gus']);
+  assert.equal(files.has(oldLink), false);
+
+  // An old link whose account is gone (the name was taken again since) moves nothing and signs nobody in.
+  const stale = `links/google/${sha('g6')}.json`;
+  files.set(stale, { data: { id: 'gus' }, etag: 'c' });
+  assert.deepEqual((await call('enter', { provider: 'google', idToken: await jwt('google', 'g6') })).json, { needsName: true });
+  assert.equal(files.has(`links/google/${tag('g6')}.json`), false);
+});
+
+test('email: failed sends cost nothing, but one place gets only 10 of them an hour', async () => {
+  const { call, mail } = setup();
+  let asked = 0;
+  const { send } = mail;
+  mail.send = function (...a) { asked++; return send.apply(this, a); };
+  mail.down = true;
+  for (let i = 0; i < 10; i++) assert.equal((await quiet(() => call('emailCode', { email: 'neu@example.com' }, '', '7.7.7.7'))).status, 502, `try ${i}`);
+  const more = await quiet(() => call('emailCode', { email: 'neu@example.com' }, '', '7.7.7.7'));
+  assert.deepEqual([more.status, more.json.error], [429, 'Too many codes. Try again later.']);
+  assert.equal(asked, 10, 'Resend is not asked again');
+  mail.down = false;
+  assert.equal((await call('emailCode', { email: 'neu@example.com' }, '', '7.7.8.8')).status, 200, 'another place still can');
+  later(61 * MIN);
+  assert.equal((await call('emailCode', { email: 'other@example.com' }, '', '7.7.7.7')).status, 200, 'and this one after an hour');
+});
+
+test('mail: a refused email logs no address', async () => {
+  const had = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ name: 'validation_error', message: 'Invalid `to`: secret.person@example.com' }), { status: 422 });
+  try {
+    await assert.rejects(realMail.send('secret.person@example.com', '123456'), (e) => {
+      assert.equal(e.message, 'resend 422 validation_error');
+      return true;
+    });
+  } finally { globalThis.fetch = had; }
 });
 
 test('a release check: account limits, deleting past a login lockout, results with no winner, old Apple accounts', async () => {
@@ -1067,7 +1526,7 @@ test('the daily cleanup removes counters and codes after a day, rooms after two,
       return old.length;
     },
   };
-  assert.equal(await sweep(store, now), 5);
+  assert.deepEqual(await sweep(store, now), { removed: 5, accounts: 0 }, 'without the account rules, no account goes');
   assert.deepEqual([...files.keys()].sort(), ['codes/d.json', 'games/g2.json', 'limits/reg-b.json', 'links/google/z.json', 'rooms/BBBBB.json', 'stakes/g2/y.json', 'users/ann.json']);
-  assert.ok(!asked.some((p) => p.startsWith('users/') || p.startsWith('links/')), 'accounts and links are never swept');
+  assert.ok(!asked.some((p) => p.startsWith('users/') || p.startsWith('links/')), 'accounts and links are never swept by age (idle accounts go through the account rules, see cleanup.test.js)');
 });

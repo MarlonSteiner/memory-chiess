@@ -143,7 +143,7 @@ h1 br { display: block; }
 }
 .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--rose-edge); }
 .btn.soft { min-height: 50px; font-size: 20px; color: var(--rose); background: var(--cream); box-shadow: 0 4px 0 var(--pink-deep); }
-.card .btn.soft { background: #ffe0ea; } /* cream on the cream sheet would vanish */
+.card .btn.soft, .panel .btn.soft { background: #ffe0ea; } /* cream on the cream sheet or panel would vanish */
 .btn:disabled { opacity: .55; }
 .link { flex: none; min-height: 44px; padding: 0 16px; font-size: 17px; font-weight: 700; color: var(--rose); }
 
@@ -257,12 +257,14 @@ h1 br { display: block; }
 #purse-slots .on .coin { filter: none; animation: pop .45s cubic-bezier(.3, 1.7, .5, 1); }
 #purse .hint { max-width: 24em; }
 a.btn { display: grid; place-items: center; text-decoration: none; }
-#delete-form .field { margin-top: 10px; }
+#delete-form .field, #password-form .field + .field { margin-top: 10px; }
 .note { max-width: 30ch; margin: 4px auto 0; font-size: 15px; font-weight: 600; text-align: center; opacity: .8; }
 .btn.danger { background: #d9534f; box-shadow: 0 5px 0 #b33a36; }
 .btn.danger:active { box-shadow: 0 1px 0 #b33a36; }
 a.link { display: inline-flex; align-items: center; text-decoration: none; }
 .link.small { min-height: 44px; font-size: 15px; }
+.links { display: flex; flex-wrap: wrap; justify-content: center; }
+.links .link { padding: 0 10px; }
 #account-form .field + .label { margin-top: 12px; }
 .bets { display: flex; align-items: center; gap: 10px; }
 .bets > .pic { width: 74px; height: 74px; }

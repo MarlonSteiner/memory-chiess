@@ -10,7 +10,7 @@
     "postgres": "4.3.0"
   },
   "scripts": {
-    "test": "node --test test/accounts.test.js",
+    "test": "node --test test/accounts.test.js test/cleanup.test.js",
     "local": "node test/serve.mjs"
   }
 }

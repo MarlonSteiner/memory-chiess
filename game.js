@@ -379,8 +379,33 @@ function openMe() {
   field.autocomplete = typed ? 'current-password' : 'off';
   field.placeholder = typed ? 'Password' : Account.name;
   field.value = '';
+  $('#password-form').hidden = !typed; // Google and Apple accounts have no password
+  $('#old-password').value = $('#new-password').value = '';
   show('me');
 }
+
+// Signing out other devices and changing the password work alike: a word on success, the server's words otherwise.
+async function meAction(button, run, done) {
+  button.disabled = true;
+  $('#me-error').textContent = 'One moment…';
+  try {
+    await run();
+    $('#me-error').textContent = done;
+  } catch (e) {
+    button.disabled = false;
+    if (!Account.signedIn) return withAccount(openMe); // signed out meanwhile: sign in, then back here
+    $('#me-error').textContent = e.message;
+    if (e.status === 403) $('#old-password').select(); // the current password was wrong
+  }
+  button.disabled = false;
+}
+
+const signOutOthers = () => meAction($('#sign-out-others'), () => Account.signOutOthers(), 'Other devices are signed out.');
+
+const changePassword = () => meAction($('#change-password'), async () => {
+  await Account.changePassword($('#old-password').value, $('#new-password').value);
+  $('#old-password').value = $('#new-password').value = '';
+}, 'Password changed.');
 
 function leaveAccount() { store.del(ROOM_KEY); openMenu(); }
 
@@ -1064,6 +1089,7 @@ function leaveRoom() {
   clearTimeout(online.joinTimeout);
   clearTimeout(online.idle);
   clearInterval(online.joining);
+  clearInterval(online.resend);
   online.room?.close();
   online = null;
   $('#net').hidden = true;
@@ -1087,12 +1113,18 @@ async function connectRoom(code, secret, sig) {
   const mine = online;
   const room = await Net.open(secret, {
     onStatus: (up) => { mine.up = up; if (up) mine.freshAt = Date.now(); if (online === mine) showNet(up); },
-    onState: (msg) => { if (online === mine) onRoomState(msg); else mine.leaving?.(msg); },
+    onState: (msg) => { if (online === mine) return onRoomState(msg); mine.leaving?.(msg); return false; },
     onAsk: (msg) => { if (online === mine) onRoomAsk(msg); },
   }, sig);
-  if (online !== mine) room.close();
-  else online.room = room;
-  return online === mine;
+  if (online !== mine) { room.close(); return false; }
+  online.room = room;
+  // Anyone on the relay can wipe the room's saved state, so while the room is open the host sends it again now and then.
+  // Leaving the room stops it (see leaveRoom); it also stops itself once this room is no longer the one in use.
+  mine.resend = setInterval(() => {
+    if (online !== mine) clearInterval(mine.resend);
+    else if (mine.host === mine.me && mine.status !== 'closed') mine.room?.republish();
+  }, 15000);
+  return true;
 }
 
 let netTimer = 0;
@@ -1136,6 +1168,8 @@ async function joinRoom(code = cleanCode($('#join-code').value)) {
     const { secret } = await Account.joinRoom(code, sig.pub);
     sig.keep(`${Account.id}:${code}`);
     if (!await connectRoom(code, secret, sig)) return;
+    // Asks at once instead of waiting for the relay's saved state, which anyone can wipe: the host answers with the room.
+    askToJoin();
     online.joinTimeout = setTimeout(() => {
       if (online?.status === 'joining') failJoin("We couldn't find that room. Check the code.");
     }, 9000);
@@ -1163,7 +1197,12 @@ function askToJoin() {
 }
 
 function onRoomAsk(msg) {
-  if (online.host !== online.me || !askShape(msg)) return;
+  if (!askShape(msg)) return;
+  if (online.host !== online.me) {
+    // The host itself coming back (after a reload, say) gets the room from the next player.
+    if (msg.t === 'join' && msg.id === online.host && online.lobby.find((p) => p.id !== online.host)?.id === online.me) online.room?.republish();
+    return;
+  }
   // Each player's asks count only when newer than the last one the host took, so an old one can't be sent again
   // to put someone in or out of the lobby.
   online.askAt ??= new Map();
@@ -1171,30 +1210,37 @@ function onRoomAsk(msg) {
   online.askAt.set(msg.id, msg.at);
   const inLobby = online.status === 'lobby';
   const known = online.lobby.find((p) => p.id === msg.id);
+  let changed = true;
   if (msg.t === 'join' && known) {
     const balance = Number(msg.balance) || 0;
-    if (balance === known.balance) return;
-    known.balance = balance;
-    online.bet = Math.min(online.bet, maxBet());
-    if (!inLobby) return; // goes out with the next round
+    changed = balance !== known.balance;
+    if (changed) {
+      known.balance = balance;
+      online.bet = Math.min(online.bet, maxBet());
+    }
   } else if (msg.t === 'leave' && known) {
     online.lobby = online.lobby.filter((p) => p.id !== msg.id);
-    if (!inLobby) return;
   } else if (msg.t === 'join' && inLobby && online.lobby.length < MAX_PLAYERS) {
     online.lobby.push({ id: msg.id, name: String(msg.name).slice(0, 10), balance: Number(msg.balance) || 0, device: msg.device });
     online.bet = Math.min(online.bet, maxBet());
   } else {
-    return;
+    changed = false;
   }
-  online.seq++;
-  online.room.state(roomMessage());
-  renderLobby();
+  if (changed && inLobby) { // out of the lobby, a change goes out with the next round
+    online.seq++;
+    online.room.state(roomMessage());
+    renderLobby();
+  } else if (msg.t === 'join') {
+    // Nothing new to send, but the phone asking may not have the room: the relay's saved copy can be wiped by anyone.
+    online.room?.republish();
+  }
 }
 
+// Gives false when the message isn't taken, so the relay code doesn't send it on as the room's state.
 function onRoomState(msg) {
-  if (!roomShape(msg)) return;
-  if (msg.seq <= online.seq && online.status !== 'joining' && !beats(msg, online)) return;
-  if (!trusted(msg, online)) return console.warn('Ignored a room message that breaks the rules.');
+  if (!roomShape(msg)) return false;
+  if (msg.seq <= online.seq && online.status !== 'joining' && !beats(msg, online)) return false;
+  if (!trusted(msg, online)) { console.warn('Ignored a room message that breaks the rules.'); return false; }
   const firstLook = online.status === 'joining';
   const next = msg.seq === online.seq + 1;
   const wasPlaying = online.status === 'play';
@@ -1224,7 +1270,7 @@ function onRoomState(msg) {
   }
   const current = member?.balance === Account.balance;
   if (member) {
-    if (current || msg.status !== 'lobby') {
+    if (current || msg.status !== 'lobby' || msg.host === online.me) { // the host tells its balance itself (see tellBalance)
       clearInterval(online.joining);
       online.joining = null;
     }
@@ -1367,6 +1413,7 @@ function leaveGame() {
   const mine = online;
   clearTimeout(mine.idle);
   clearInterval(mine.joining);
+  clearInterval(mine.resend);
   store.del(ROOM_KEY);
   online = null;
   openMenu();
@@ -1417,6 +1464,7 @@ async function shareRoom() {
 
 function leaveLobby() {
   clearInterval(online.joining);
+  clearInterval(online.resend);
   clearTimeout(online.joinTimeout);
   clearTimeout(online.idle);
   if (online.host === online.me) {
@@ -1511,6 +1559,8 @@ function init() {
   document.querySelectorAll('[data-money]').forEach((el) => { el.innerHTML = money(+el.dataset.money); });
   $('#sign-out').addEventListener('click', () => { Account.signOut(); leaveAccount(); });
   $('#delete-form').addEventListener('submit', (e) => { e.preventDefault(); deleteAccount(); });
+  $('#sign-out-others').addEventListener('click', signOutOthers);
+  $('#password-form').addEventListener('submit', (e) => { e.preventDefault(); changePassword(); });
   $('#me-back').addEventListener('click', openMenu);
   $('#bet-down').addEventListener('click', () => changeBet(-BET_STEP));
   $('#bet-up').addEventListener('click', () => changeBet(BET_STEP));

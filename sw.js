@@ -1,7 +1,7 @@
 // Network first, so updates show up right away; the cache keeps the game playable offline.
-const CACHE = 'memory-chiess-v18';
+const CACHE = 'memory-chiess-v19';
 const PICS = ['local', 'online', 'house', 'key', 'invite', 'treasure', 'purse-empty', 'purse-full', 'tv', 'trophy', 'book', 'wait', 'replay', 'dice', 'purse-sad', 'purse-happy', 'find', 'think', 'hand'];
-const FILES = ['./', 'index.html', 'style.css', 'config.js', 'drawings.js', 'art.js', 'stage.js', 'net.js', 'account.js', 'signin.js', 'game.js', 'vendor/mqtt.min.js', 'manifest.webmanifest', 'privacy.html', 'privacy.js',
+const FILES = ['./', 'index.html', 'style.css', 'config.js', 'drawings.js', 'art.js', 'stage.js', 'net.js', 'account.js', 'signin.js', 'game.js', 'vendor/mqtt.min.js', 'manifest.webmanifest', 'privacy.html', 'terms.html', 'licenses.html',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', ...PICS.map((p) => `pics/${p}.svg`)];
 
 self.addEventListener('install', (e) => {
