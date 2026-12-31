@@ -97,7 +97,7 @@ The app only uses standard encryption (HTTPS, and AES through the system's WebCr
 ## Owner to-dos still open
 
 - [ ] Accept the data processing agreements (DPA, with the standard contractual clauses) at Resend, Supabase and Vercel. The privacy page says the transfers rely on them.
-- [ ] Add the street address to `privacy.html` and `terms.html` (look for `<!-- TODO street address -->`). Use the same name and address as the DSA trader details (step 10).
+- [x] Address on `privacy.html` and `terms.html`: Steiner Flowton, Redingstrasse 8, 9000 St. Gallen (from flowton.io/impressum, added 2027-01-01). Use the same name and address for the DSA trader details (step 10).
 - [ ] Check that the privacy page's facts that live outside the code are still true: the sender `code@flowton.io` (`MAIL_FROM`) and Resend's Tokyo region (step 2), Supabase in Singapore (step 7).
 - [ ] Decide whether the game needs an EU representative (GDPR article 27). Small, low-risk services are often exempt; ask someone who knows if unsure. If one is named, add them to the privacy page.
 - [ ] Offensive names: when one is reported to contact@flowton.io, remove it by deleting its `users/<name>.json` row in the Supabase table, as the terms and the review notes promise. Its old sign-in links are taken over by the next account that uses them. Deleting the row this way doesn't end an Apple sign-in at Apple; the player can remove it in Settings.
